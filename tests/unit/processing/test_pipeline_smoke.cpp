@@ -45,7 +45,7 @@ TEST(PipelineSmokeTest, FastqBatchIsMoveOnlyAndMoveKeepsRecordViewsValid) {
 TEST(PipelineSmokeTest, ProcessingOptionsDefaults) {
     fq::processing::ProcessingOptions options;
 
-    EXPECT_EQ(options.batchSize, 10000);
+    EXPECT_EQ(options.batchSize, 1000);
     EXPECT_EQ(options.threadCount, 1);
     EXPECT_EQ(options.profile, fq::processing::ProcessingProfile::Default);
     EXPECT_FALSE(options.memoryLimitBytes.has_value());
@@ -54,7 +54,7 @@ TEST(PipelineSmokeTest, ProcessingOptionsDefaults) {
 TEST(PipelineSmokeTest, StatisticOptionsDefaults) {
     fq::statistics::StatisticOptions options;
 
-    EXPECT_EQ(options.processing.batchSize, 10000);
+    EXPECT_EQ(options.processing.batchSize, 1000);
     EXPECT_EQ(options.processing.threadCount, 1);
     EXPECT_EQ(options.processing.profile, fq::processing::ProcessingProfile::Default);
 }

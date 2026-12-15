@@ -227,6 +227,11 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
         return false;
     }
 
+    // 上次解析零进展时必须强制多读，否则估算过小会让目标等于当前缓冲、
+    // 内层读取循环恒为假 → 外层死循环（挂起）。正常路径不强制 +chunk：
+    // 无条件过读会把大块数据留在 remainder，下一批再整体拷回，
+    // 小 batch 下 remainder 搬运量可达输入量的十倍以上
+    bool needProgressRead = false;
     while (true) {
         if (!impl_->isEofReached) {
             const size_t chunk = std::max<size_t>(1, impl_->options.readChunkBytes);
@@ -237,17 +242,16 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
             if (unlimited) {
                 targetBytes = batch.buffer().size() + chunk;
             } else {
-                // 按动态平均记录大小估算目标字节数：固定高估会系统性过读，
-                // 使每批读满缓冲上限后把大半数据存入 remainder、下批再整体拷回
+                // 按动态平均记录大小估算目标字节数。已缓冲字节不少于目标时
+                // 直接解析（remainder 可能已足够凑满一批），不再多读
                 const double want = static_cast<double>(maxRecords) * impl_->estimatedRecordBytes;
-                const auto buffered = static_cast<double>(batch.buffer().size());
-                // 目标至少比当前缓冲大一个 chunk：当估算过小（单条记录超过
-                // maxRecords × 平均记录长）且上次迭代未能解析出任何记录时，
-                // 若目标仍等于当前大小，内层读取循环条件恒为假、不读任何字节，
-                // 解析再次失败 → 外层死循环（挂起）。+chunk 保证总能取得新数据，
-                // 直到记录完整或触及 maxBufferBytes 守卫
-                targetBytes =
-                    static_cast<size_t>(std::max(buffered + static_cast<double>(chunk), want));
+                if (needProgressRead) {
+                    const auto buffered = static_cast<double>(batch.buffer().size());
+                    targetBytes =
+                        static_cast<size_t>(std::max(buffered + static_cast<double>(chunk), want));
+                } else {
+                    targetBytes = static_cast<size_t>(want);
+                }
             }
 
             if (maxBuf > 0) {
@@ -260,7 +264,9 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
                     break;
                 }
 
-                size_t toRead = chunk;
+                // 读取量裁剪到目标字节数，而不是整块整块地越过目标：
+                // 多读的每个字节最终都要作为 remainder 额外搬运一次
+                size_t toRead = std::min(chunk, targetBytes - kCurrentSize);
                 if (maxBuf > 0) {
                     const auto kRemaining = maxBuf - kCurrentSize;
                     if (kRemaining == 0) {
@@ -269,9 +275,9 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
                     toRead = std::min(toRead, kRemaining);
                 }
 
-                if (batch.buffer().capacity() < kCurrentSize + chunk) {
+                if (batch.buffer().capacity() < kCurrentSize + toRead) {
                     const auto kNewCap =
-                        std::max(batch.buffer().capacity() * 2, kCurrentSize + chunk);
+                        std::max(batch.buffer().capacity() * 2, kCurrentSize + toRead);
                     batch.buffer().reserve(kNewCap);
                 }
 
@@ -338,6 +344,8 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
                 "(library users: ProcessingOptions::batchCapacityBytes / "
                 "FastqReaderOptions::maxBufferBytes)");
         }
+        // 本轮解析零进展：下一轮目标必须超出当前缓冲，保证读到新数据
+        needProgressRead = true;
     }
 }
 
