@@ -9,7 +9,7 @@
 | `-i, --input` | 输入 FASTQ 文件（支持 `.gz`；`-` 表示未压缩 stdin） | 必填 |
 | `-o, --output` | 输出文件（`-` 表示未压缩 stdout） | 必填 |
 | `-t, --threads` | 线程数：`auto` 或 1..1024 的整数 | auto |
-| `--batch-size` | 每批记录数 | 10000 |
+| `--batch-size` | 每批记录数 | 1000 |
 | `--profile` | 性能档位：`default`/`lowMemory`/`highThroughput` | default |
 | `--memory-limit-gb` | 内存上限 GB（0=不限） | 0 |
 | `--batch-capacity-mb` | 单批缓冲上限 MB（0=档位默认） | 0 |
@@ -43,6 +43,8 @@ FastQTools stat -i sample.fastq.gz -o sample.stats.txt
 | `--json` | 可选 JSON 报告路径（与 TSV 同一指标集；`-` 写 stdout） | 关 |
 
 输出指标（TSV 摘要行）：文件名、质量编码、读段数、重复估计（`#DuplicateEstimate` 与 `#DuplicateEstimateRate`）、最大读长、总碱基数、Q20/Q30、碱基组成（A/C/G/T/N）与 GC 含量。摘要之后是逐位置明细表：`#Pos`、A/C/G/T/N 计数、`AvgQual`、`ErrRate`。`--json` 写出同一指标集的 JSON；不能与 `-o -` 同时指向 stdout。
+
+signature 报告中的 head k-mer 计数来自容量 64 的有界 Space-Saving **近似** sketch，不是精确计数：结果随 `--batch-size` 与 Reader 版本变化，仅同一版本同一配置下保证逐字节确定。未请求 `--signature-report` 时 sketch 不计算（零开销）。
 
 ## filter — 过滤与修剪
 

@@ -112,6 +112,8 @@ auto stats = pipeline.run();
 
 需要一趟扫描同时拿 QC 时，在 `run()` 前调用 `enableReadStatistics()`，再用 `writeStatisticsOutputs()` 把保留 read 的报告写成 TSV/JSON（与 `stat` 同一指标集）。未启用时调用 `readStatistics()` 会抛 `std::logic_error`。
 
+`enableReadStatistics` 的第四参数 `collectHeadKmers`（默认 `true`）控制是否统计头部 k-mer sketch：只有消费 `headKmerCounts`（如生成 signature 报告）时才需要开启，否则可显式传 `false` 省去逐读 sketch 开销。注意 `headKmerCounts` 是容量 64 的有界 Space-Saving **近似** sketch，不是精确计数，其结果随批分组（`batchSize` 与 Reader 实现版本）变化，只在同一版本同一配置下保证确定。
+
 ### `FqStatisticResult`
 
 `Pipeline::readStatistics()` 返回 `const fq::statistics::FqStatisticResult&`，该类型由 `fqtools/statistics/statistics_result.h` 正式导出：
@@ -126,7 +128,7 @@ const uint64_t* baseAt0 = qc.baseAt(0);        // kMaxBaseNum 个碱基槽位
 
 - `readCount` / `totalBases` / `maxReadLength` / `duplicateSampledReads`：汇总指标。
 - `posQualityDist` / `posBaseDist`：按位置扁平化分布，分别以 `kMaxQual` / `kMaxBaseNum` 为步长。
-- `headKmerCounts` / `sampledSequenceHashes`：signature 与 duplicate 采样明细。
+- `headKmerCounts` / `sampledSequenceHashes`：signature 与 duplicate 采样明细（前者为有界近似 sketch，见上文）。
 - `ensureCapacity(length)`：确保容量覆盖前 `length` 个位置；长度超过 `uint32_t` 范围或扁平化数组容器上限时抛 `std::length_error`，不会截断 `maxReadLength`。
 - `qualityAt()` / `baseAt()`：按位置取得对应槽位指针，调用方需保证位置小于 `maxReadLength`。
 - `operator+=`：合并另一份结果，可用于批间或跨运行聚合：
