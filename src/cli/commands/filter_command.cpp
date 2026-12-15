@@ -84,9 +84,12 @@ auto FilterCommand::execute(int argc, char* argv[]) -> int {
                               {statOpts.outputStatPath, statOpts.jsonOutputPath});
         // kmer/modulo 与报告外推共用 statOpts 同一来源，
         // 避免两处独立默认值未来暴露 CLI 参数时失同步
+        // filter 的 --stat/--stat-json 不输出 signature sidecar，
+        // head k-mer sketch 无消费方，显式关闭
         pipeline_.enableReadStatistics(statOpts.qualityEncoding,
                                        statOpts.signatureKmerSize,
-                                       statOpts.duplicateEstimateSampleModulo);
+                                       statOpts.duplicateEstimateSampleModulo,
+                                       false);
     }
 
     auto stats = pipeline_.run();

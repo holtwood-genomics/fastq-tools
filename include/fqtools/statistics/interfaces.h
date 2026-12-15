@@ -37,8 +37,10 @@ struct StatisticOptions {
 
     fq::processing::ProcessingOptions processing;
 
-    size_t signatureKmerSize = 15;                ///< 头部 k-mer 长度
-    size_t maxReportedSignatures = 20;            ///< sidecar 最大行数
+    size_t signatureKmerSize = 15;      ///< 头部 k-mer 长度
+    bool collectHeadKmers = true;       ///< 是否统计头部 k-mer sketch（仅 signature sidecar 使用；
+                                        ///< 未请求 signature 输出时应置 false 避免无谓逐读开销）
+    size_t maxReportedSignatures = 20;  ///< sidecar 最大行数
     size_t duplicateEstimateSampleModulo = 1024;  ///< duplicate 估计采样模数
     int qualityEncoding = 33;                     ///< 质量编码偏移量
 };

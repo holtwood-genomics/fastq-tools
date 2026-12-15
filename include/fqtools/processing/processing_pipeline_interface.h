@@ -79,9 +79,13 @@ public:
     void addReadPredicate(std::unique_ptr<ReadPredicateInterface> predicate);
 
     /// 在写出前对通过谓词的 read 做 QC 汇总（与 `stat` 同一套指标，不二次扫描）
+    /// @param collectHeadKmers 是否统计头部 k-mer sketch；只有消费
+    ///        `readStatistics().headKmerCounts`（如 signature 报告）时才需要开启，
+    ///        关闭可省去逐读 sketch 开销。默认 true 保持既有行为。
     void enableReadStatistics(int qualityEncoding = 33,
                               std::size_t signatureKmerSize = 15,
-                              std::size_t duplicateEstimateSampleModulo = 1024);
+                              std::size_t duplicateEstimateSampleModulo = 1024,
+                              bool collectHeadKmers = true);
 
     [[nodiscard]] auto hasReadStatistics() const -> bool;
 

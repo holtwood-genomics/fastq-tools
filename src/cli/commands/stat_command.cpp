@@ -84,6 +84,9 @@ auto StatCommand::execute(int argc, char* argv[]) -> int {
     if (result.count("signature-report")) {
         statOpts.signatureReportPath = result["signature-report"].as<std::string>();
     }
+    // head k-mer sketch 只被 signature sidecar 消费：未请求时禁用，
+    // 省去逐读 sketch（实测约占 stat kernel 总成本三分之一）
+    statOpts.collectHeadKmers = !statOpts.signatureReportPath.empty();
     if (result.count("json")) {
         statOpts.jsonOutputPath = result["json"].as<std::string>();
     }
