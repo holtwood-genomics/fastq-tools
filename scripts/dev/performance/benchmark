@@ -62,7 +62,7 @@ ensure_dirs() {
 check_build() {
     if [[ ! -d "$BUILD_DIR" ]]; then
         log_error "Build directory not found: $BUILD_DIR"
-        log_info "Please run: ./scripts/core/build -c clang -t Release"
+        log_info "Please run: ./scripts/core/build -c clang -t Release --benchmarks"
         exit 1
     fi
 }
@@ -105,6 +105,10 @@ cmd_compiler() {
                 ;;
             --no-time)
                 compiler_args="$compiler_args --no-time"
+                shift
+                ;;
+            --include-exploratory)
+                compiler_args="$compiler_args --include-exploratory"
                 shift
                 ;;
             *)
@@ -222,7 +226,7 @@ cmd_run() {
         log_success "Results saved to: $output_file"
     else
         log_error "Benchmark executable not found: $benchmark_exe"
-        log_info "Please build with: cmake --build $BUILD_DIR --target benchmarks"
+        log_info "Please build with: ./scripts/core/build --benchmarks -b $BUILD_DIR"
         exit 1
     fi
 

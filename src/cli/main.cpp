@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "command_registry.h"
+#include "logging.h"
 #include <cxxopts.hpp>
 
 #include <fqtools/error/error.h>
-#include <fqtools/logging.h>
 
 namespace {
 

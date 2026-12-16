@@ -199,8 +199,9 @@ run_cppcheck() {
         cppcheck_args+=(--suppressions-list="$suppression_file")
     fi
     
-    # 使用编译数据库（如果存在）
+    # 使用编译数据库（如果存在）；先排除仓库搬迁后的过期 CMake cache
     if [[ -n "$BUILD_DIR" && -f "${BUILD_DIR}/compile_commands.json" ]]; then
+        validate_build_dir_current_tree "${BUILD_DIR}" "${PROJECT_ROOT}" || return 1
         cppcheck_args+=(--project="${BUILD_DIR}/compile_commands.json")
     else
         cppcheck_args+=(src include)
@@ -248,6 +249,7 @@ run_iwyu() {
         return 1
     fi
     
+    validate_build_dir_current_tree "${BUILD_DIR}" "${PROJECT_ROOT}" || return 1
     log_info "使用编译数据库: ${BUILD_DIR}/compile_commands.json"
     
     local mapping_file="${PROJECT_ROOT}/build-config/iwyu/mappings.imp"
@@ -310,6 +312,7 @@ run_tidy() {
         return 1
     fi
     
+    validate_build_dir_current_tree "${BUILD_DIR}" "${PROJECT_ROOT}" || return 1
     log_info "使用编译数据库: ${BUILD_DIR}/compile_commands.json"
 
     local python_cmd=""

@@ -29,6 +29,7 @@ BUILD_DIR=""
 SANITIZER=""
 COVERAGE=false
 STATIC_ANALYSIS=false
+BUILD_BENCHMARKS=false
 LTO=true
 CPU_BASELINE=""
 VERBOSE=false
@@ -63,6 +64,7 @@ print_usage() {
   -s, --sanitizer TYPE      启用 Sanitizer: asan | tsan | ubsan
   -C, --coverage            启用代码覆盖率
   --static-analysis         启用静态分析 (clang-tidy)
+  --benchmarks              构建 benchmark 目标（按需引入 benchmark/nlohmann_json）
   --conan-compiler-version VERSION  覆盖 Conan 使用的编译器版本
   --conan-profile PATH      显式指定 Conan host profile
   --no-lto                  禁用链接时优化
@@ -83,6 +85,7 @@ print_usage() {
   ./scripts/core/build -c gcc -t Debug -v            # GCC Debug 详细输出
   ./scripts/core/build --sanitizer asan              # AddressSanitizer 构建
   ./scripts/core/build --coverage                    # 覆盖率构建
+  ./scripts/core/build --benchmarks -b build/clang-bench # 构建性能基准
   ./scripts/core/build --preset clang-release --clean # 使用 preset 并清理
 EOF
 }
@@ -129,6 +132,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --static-analysis)
             STATIC_ANALYSIS=true
+            shift
+            ;;
+        --benchmarks)
+            BUILD_BENCHMARKS=true
             shift
             ;;
         --conan-compiler-version)
@@ -326,6 +333,7 @@ log_info "构建类型: ${BUILD_TYPE}"
 [[ -n "$SANITIZER" ]] && log_info "Sanitizer: ${SANITIZER}"
 [[ "$COVERAGE" == "true" ]] && log_info "覆盖率: 已启用"
 [[ "$STATIC_ANALYSIS" == "true" ]] && log_info "静态分析: 已启用"
+[[ "$BUILD_BENCHMARKS" == "true" ]] && log_info "Benchmarks: 已启用"
 log_info "并行任务: ${JOBS}"
 [[ -n "$CPU_BASELINE" ]] && log_info "CPU 基线: ${CPU_BASELINE}"
 
@@ -419,6 +427,14 @@ if [[ -n "$CPU_BASELINE" ]]; then
     CMAKE_ARGS+=(-DFQTOOLS_CPU_BASELINE="$CPU_BASELINE")
 fi
 
+# Benchmark 是可显式关闭的构建图开关：必须每次显式传入，避免复用
+# 既有构建目录时被 CMake cache 中上一次的选择静默污染。
+if [[ "$BUILD_BENCHMARKS" == "true" ]]; then
+    CMAKE_ARGS+=(-DBUILD_BENCHMARKS=ON)
+else
+    CMAKE_ARGS+=(-DBUILD_BENCHMARKS=OFF)
+fi
+
 if command -v conan &>/dev/null; then
     # 规范化为绝对路径：CMake 会把 FILEPATH 缓存项规范成绝对路径，
     # 用相对路径比较会永久误判"toolchain 变化"，导致每次运行都清空重建
@@ -477,7 +493,9 @@ if command -v conan &>/dev/null; then
     if [[ -n "${CONAN_PROFILE}" && -f "${CONAN_PROFILE}" ]]; then
         CONAN_HASH_INPUTS+=("${CONAN_PROFILE}")
     fi
-    CURRENT_CONANFILE_HASH=$(cat "${CONAN_HASH_INPUTS[@]}" | sha256sum | cut -d' ' -f1)
+    # benchmark 选项会改变 Conan 依赖图，必须参与 hash；否则同一构建目录在
+    # --benchmarks 与普通构建之间切换时会沿用旧 toolchain，找不到 benchmark 包。
+    CURRENT_CONANFILE_HASH=$( { cat "${CONAN_HASH_INPUTS[@]}"; printf '\nbuild_benchmarks=%s\n' "${BUILD_BENCHMARKS}"; } | sha256sum | cut -d' ' -f1)
 
     NEED_CONAN_INSTALL=false
     if [[ ! -f "${TOOLCHAIN_PATH}" ]]; then
@@ -507,7 +525,11 @@ if command -v conan &>/dev/null; then
         CONAN_ARGS=(install build-config/dependencies/ --build=missing -of="${BUILD_DIR}"
                     -s "build_type=${CONAN_BUILD_TYPE}" -c "tools.build:jobs=${JOBS}")
         CONAN_ARGS+=(-o "fastqtools/*:build_testing=True")
-        CONAN_ARGS+=(-o "fastqtools/*:build_benchmarks=False")
+        if [[ "${BUILD_BENCHMARKS}" == "true" ]]; then
+            CONAN_ARGS+=(-o "fastqtools/*:build_benchmarks=True")
+        else
+            CONAN_ARGS+=(-o "fastqtools/*:build_benchmarks=False")
+        fi
         if [[ -f "${LOCKFILE_PATH}" ]]; then
             # 强制使用入库的锁定依赖图，并回写更新（字节稳定，不产生无谓 diff）
             CONAN_ARGS+=(--lockfile="${LOCKFILE_PATH}" --lockfile-out="${LOCKFILE_PATH}")

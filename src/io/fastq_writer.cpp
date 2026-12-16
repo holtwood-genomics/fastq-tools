@@ -1,7 +1,6 @@
 #include "fqtools/io/fastq_writer.h"
 
 #include "fqtools/error/error.h"
-#include "fqtools/logging.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -17,6 +16,7 @@
 #include "fastq_serializer.h"
 #include "file_target.h"
 #include "gzip_block_writer.h"
+#include "logging.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <zlib.h>

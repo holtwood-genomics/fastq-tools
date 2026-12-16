@@ -1,7 +1,6 @@
 #include "atomic_file.h"
 
 #include "fqtools/error/error.h"
-#include "fqtools/logging.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +11,7 @@
 #include <streambuf>
 #include <system_error>
 
+#include "logging.h"
 #include <fcntl.h>
 #include <unistd.h>
 

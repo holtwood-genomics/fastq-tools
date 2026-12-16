@@ -20,8 +20,8 @@ target_link_libraries(fq_cli
     PUBLIC
         cxxopts::cxxopts
     PRIVATE
-        # fmt 无需在此声明：fq_runtime 已 INTERFACE 传播 fmt::fmt。
         fq_runtime
+        fmt::fmt
 )
 
 target_include_directories(fq_cli
@@ -44,11 +44,11 @@ set_target_properties(FastQTools PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
-# cxxopts 由 fq_cli PUBLIC 传播；fmt 仍需显式（main.cpp 经 logging.h 内联函数使用）
+# cxxopts 由 fq_cli PUBLIC 传播；fmt 仍需显式（main.cpp 经内部 logging.h 内联函数使用）
 target_link_libraries(FastQTools
     PRIVATE
         fq_cli
         fmt::fmt
 )
 
-target_include_directories(FastQTools PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(FastQTools PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)

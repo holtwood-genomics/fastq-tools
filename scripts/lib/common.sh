@@ -363,6 +363,50 @@ print_usage_header() {
 # 构建工具
 # =============================================================================
 
+# 校验 CMake 构建目录仍属于当前源码树和当前构建路径。
+# 仓库目录改名/移动后，CTest 与 compile_commands.json 会继续引用旧绝对路径；
+# 不提前拦截时表现为全部测试 Not Run 或静态分析扫描不存在的路径，定位成本高。
+validate_build_dir_current_tree() {
+    local build_dir="$1"
+    local project_root="$2"
+    local cache_file="${build_dir}/CMakeCache.txt"
+
+    # 没有 CMakeCache 时由调用方按“未配置”处理；这里只负责识别过期缓存。
+    [[ -f "${cache_file}" ]] || return 0
+
+    local cached_source cached_build current_source current_build
+    cached_source=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "${cache_file}" | head -n1)
+    cached_build=$(sed -n 's/^CMAKE_CACHEFILE_DIR:INTERNAL=//p' "${cache_file}" | head -n1)
+    current_source=$(cd "${project_root}" && pwd -P)
+    current_build=$(cd "${build_dir}" && pwd -P)
+
+    # 已不存在的旧路径不能 cd 规范化；字符串比较仍能识别最常见的整树移动。
+    if [[ -n "${cached_source}" && -d "${cached_source}" ]]; then
+        cached_source=$(cd "${cached_source}" && pwd -P)
+    fi
+    if [[ -n "${cached_build}" && -d "${cached_build}" ]]; then
+        cached_build=$(cd "${cached_build}" && pwd -P)
+    fi
+
+    if [[ -n "${cached_source}" && "${cached_source}" != "${current_source}" ]]; then
+        log_error "构建目录已过期：CMakeCache 记录的源码路径与当前仓库不一致"
+        log_error "  CMakeCache: ${cached_source}"
+        log_error "  当前仓库:   ${current_source}"
+        log_info "仓库可能移动或组织目录已改名。请换一个干净构建目录，或显式重新配置：./scripts/core/build -b ${build_dir} --clean"
+        return 1
+    fi
+
+    if [[ -n "${cached_build}" && "${cached_build}" != "${current_build}" ]]; then
+        log_error "构建目录已过期：CMakeCache 记录的构建路径与当前路径不一致"
+        log_error "  CMakeCache: ${cached_build}"
+        log_error "  当前路径:   ${current_build}"
+        log_info "请换一个干净构建目录，或显式重新配置：./scripts/core/build -b ${build_dir} --clean"
+        return 1
+    fi
+
+    return 0
+}
+
 # 获取 CPU 核心数
 get_cpu_cores() {
     if command -v nproc &>/dev/null; then
@@ -624,7 +668,7 @@ export -f log_separator log_section
 export -f get_project_root get_build_dir get_conan_profile get_default_cmake_preset find_compile_commands_dir
 export -f ensure_pip_user_bin_in_path
 export -f require_command require_commands
-export -f ensure_directory safe_remove_dir check_executable
+export -f ensure_directory safe_remove_dir check_executable validate_build_dir_current_tree
 export -f get_cpu_cores normalize_build_type normalize_compiler normalize_sanitizer
 export -f show_step start_timer end_timer
 export -f detect_os detect_distro confirm version_ge

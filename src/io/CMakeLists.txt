@@ -11,6 +11,8 @@ target_include_directories(fq_modern_io
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
 )
 
 # ZLIB/fmt/fq_error 仅在 .cpp 中使用，不暴露给下游
