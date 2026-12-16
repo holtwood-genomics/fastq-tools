@@ -3,13 +3,13 @@
 ## Identity
 
 - **Canonical repository**: `holtwood-genomics/fastq-tools`
-- **Lifecycle**: incubating (no tagged release yet; stable requires a controlled release)
+- **Lifecycle**: stable (v4.2.0 published through the controlled tag/draft/manual release gate)
 - **Category**: tool
 - **Maintainer**: @holtwood
 - **Supported platforms**: Linux x86_64/aarch64 native; macOS source build; Windows via WSL/Docker
-- **Release channel**: GitHub Releases (tag-triggered draft + manual publish; no published release yet)
+- **Release channel**: GitHub Releases (tag-triggered draft + manual publish; v4.2.0 published)
 - **Security contact**: organization `SECURITY.md`; private vulnerability reporting enabled
-- **Last reviewed**: 2026-11-17
+- **Last reviewed**: 2026-12-08
 - **Language**: C++23 (CMake + Conan + Ninja)
 
 ## Core contracts

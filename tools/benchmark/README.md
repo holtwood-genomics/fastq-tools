@@ -27,14 +27,17 @@
 ### 构建与运行
 
 ```bash
-# 构建所有基准测试
-cmake --build build --target benchmarks
+# 首次或依赖变化后：同步 Conan toolchain 并构建所有基准测试
+./scripts/core/build --benchmarks -b build/clang-release
+
+# 后续增量构建
+cmake --build build/clang-release --target benchmarks
 
 # 运行单个基准测试
-./build/tools/benchmark/benchmark_fastq_io --benchmark_format=json
+./build/clang-release/tools/benchmark/benchmark_fastq_io --benchmark_format=json
 
 # 运行并发扩展矩阵（1/2/4/8 线程 × 1K/10K/50K batch）
-./build/tools/benchmark/benchmark_concurrency \
+./build/clang-release/tools/benchmark/benchmark_concurrency \
   --benchmark_format=json \
   --benchmark_out=/tmp/fastqtools-concurrency.json
 
@@ -80,6 +83,14 @@ FQ_BENCHMARK_GZIP_PATH=/tmp/fq-fixed.fastq.gz \
 ```
 - 旧报告没有 `wall_seconds` 时，runner 回退到 `cpu_time`，并标记 `time_source=cpu_time`；不要用旧报告的
   `median_time` 与新报告做绝对比较。
+
+## 编译器对比
+
+`compiler_benchmark.py`（通常经 `scripts/dev/performance/benchmark compiler` 调用）用于 GCC/Clang
+对照。它通过 `./scripts/core/build --benchmarks` 构建 `build/<compiler>-release`，默认排除探索性
+`benchmark_concurrency`，并复用上方同一套 wall/counter 口径：重复测量按 iteration 取中位数，
+旧 JSON 缺少 `wall_seconds` 时回退 CPU time 并标记 `time_source`。报告写入
+`docs/performance/benchmark-reports/compiler/`。
 
 ## 分析脚本（`scripts/` 子目录）
 

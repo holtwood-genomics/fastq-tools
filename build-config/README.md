@@ -9,7 +9,9 @@ build-config/
 ├── conan/              # Conan compiler profiles
 │   ├── profile-clang   # Clang + libc++（本地开发）
 │   ├── profile-clang-ci# Clang + libstdc++（CI）
-│   └── profile-gcc     # GCC 15 + libstdc++
+│   ├── profile-gcc     # GCC 15+ + libstdc++
+│   ├── profile-clang-arm64 # ARM64 Clang + libstdc++
+│   └── profile-gcc-arm64   # ARM64 GCC 13+ + libstdc++
 ├── cppcheck/           # Cppcheck static analysis
 │   └── suppressions.txt# Known false-positive suppressions
 ├── dependencies/       # Conan dependency recipes
@@ -35,6 +37,18 @@ build-config/
 conan install build-config/dependencies/ -pr:h build-config/conan/profile-clang --build=missing
 conan install build-config/dependencies/ -pr:h build-config/conan/profile-clang-ci --build=missing
 conan install build-config/dependencies/ -pr:h build-config/conan/profile-gcc   --build=missing
+```
+
+`conan.lock` is a superset lock: it pins the recipe revisions for both the default graph
+and the opt-in benchmark graph (`benchmark`, `nlohmann_json`). Regenerate it after changing
+dependency versions or options with:
+
+```bash
+conan lock create build-config/dependencies/conanfile.py \
+  -pr:h build-config/conan/profile-clang -pr:b build-config/conan/profile-clang \
+  -s build_type=Release \
+  -o 'fastqtools/*:build_testing=True' -o 'fastqtools/*:build_benchmarks=True' \
+  --lockfile-out conan.lock
 ```
 
 ### Cppcheck

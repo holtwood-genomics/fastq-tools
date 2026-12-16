@@ -17,7 +17,7 @@ Status: implemented
 
 ## Consequences
 
-- **收益**：依赖树浅，`conanfile.py` requirements 只剩 cxxopts/zlib-ng/fmt/onetbb/nlohmann_json（+可选 benchmark/gtest）；可执行文件不足 1MB；构建快。
+- **收益**：依赖树浅，`conanfile.py` 默认 requirements 只剩 cxxopts/zlib-ng/fmt/onetbb（+按需 gtest；benchmark/nlohmann_json 仅在 `BUILD_BENCHMARKS=ON` 的测量构建启用）；可执行文件不足 1MB；构建快。
 - **代价与已知上限**：日志没有异步 sink、滚动、结构化能力——若需要按结构化字段检索日志或异步落盘，`logging.h` 不够，届时单项重引而非回引整套 spdlog；压缩路径上没有 libdeflate 的极端性能档——若 benchmark 实测 gzip 压缩成为明确热点（当前 gzip-6 writer 7,194 reads/s 已是实测下限，但瓶颈在压缩本身而非库选择面），可单独为压缩路径重评 libdeflate。
 
 ## Verification

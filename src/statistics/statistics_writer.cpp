@@ -5,9 +5,9 @@
 
 #include "fqtools/statistics/statistics_writer.h"
 
-#include "fqtools/logging.h"
-
 #include <utility>
+
+#include "logging.h"
 
 #include "statistics/statistics_report.h"
 #include <fqtools/statistics/statistics_result.h>

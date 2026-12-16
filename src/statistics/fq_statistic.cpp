@@ -6,7 +6,6 @@
  */
 
 #include "fqtools/error/error.h"
-#include "fqtools/logging.h"
 #include "fqtools/statistics/statistics_writer.h"
 
 #include <cerrno>
@@ -18,6 +17,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "logging.h"
 
 #include "io/atomic_file.h"
 #include "io/file_target.h"

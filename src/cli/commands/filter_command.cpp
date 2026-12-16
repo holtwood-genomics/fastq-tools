@@ -12,11 +12,11 @@
 
 #include "common_options.h"
 #include "filter_plan.h"
+#include "logging.h"
 #include <cxxopts.hpp>
 
 #include <fqtools/error/error.h>
 #include <fqtools/fq.h>  // 公共 API Façade（包含 pipeline 接口、predicates、mutators）
-#include <fqtools/logging.h>
 #include <fqtools/statistics/interfaces.h>
 
 namespace fq::cli::commands {

@@ -150,10 +150,9 @@ endif()
 unset(_fq_zlib_compile_definitions)
 find_package(fmt CONFIG REQUIRED)
 find_package(TBB CONFIG REQUIRED)
-# nlohmann_json 无条件查找：除 benchmark 模块外，benchmark 结果存储的单元测试
-# （tests/unit/benchmark/test_result_storage.cpp）在默认构建中也直接消费
-find_package(nlohmann_json CONFIG REQUIRED)
 if(BUILD_BENCHMARKS)
+    # nlohmann_json 只被内部 benchmark 结果存储消费；默认 CLI/库构建不引入。
+    find_package(nlohmann_json CONFIG REQUIRED)
     find_package(benchmark CONFIG REQUIRED)
 endif()
 

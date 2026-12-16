@@ -216,6 +216,10 @@ if [[ ! -d "$BUILD_DIR" ]]; then
     exit 1
 fi
 
+if ! validate_build_dir_current_tree "${BUILD_DIR}" "${PROJECT_ROOT}"; then
+    exit 1
+fi
+
 log_info "构建目录: ${BUILD_DIR}"
 [[ -n "$PRESET" ]] && log_info "CMake preset: ${PRESET}"
 log_info "测试类型: ${TEST_TYPE}"

@@ -20,10 +20,23 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+# run_benchmarks.py 是固定基线 runner 的测量口径单一来源；compiler 对比
+# 复用同一套 helper，避免 wall/real/cpu 与 counter 单位再次发生漂移。
+from scripts.run_benchmarks import (
+    counter,
+    input_bytes,
+    is_iteration,
+    read_count,
+    sample_name,
+    wall_seconds,
+)
 
 
 DEFAULT_COMPILERS = ("gcc", "clang")
+EXPLORATORY_BENCHMARKS = {"benchmark_concurrency"}
 
 
 @dataclass
@@ -270,31 +283,21 @@ def get_compiler_version(compiler: str) -> str:
 
 
 def get_default_build_dir(project_root: Path, compiler: str, build_type: str) -> Path:
-    return project_root / f"build-{compiler}-{build_type.lower()}"
+    # 与 scripts/core/build 的默认布局一致：build/<compiler>-<type>。
+    return project_root / "build" / f"{compiler}-{build_type.lower()}"
 
 
-def ensure_benchmark_targets(project_root: Path, build_dir: Path) -> None:
-    if not (build_dir / "CMakeCache.txt").exists():
-        raise RuntimeError(f"Build directory not configured: {build_dir}")
-    run_command(
-        [
-            "cmake",
-            "-S",
-            str(project_root),
-            "-B",
-            str(build_dir),
-            "-DBUILD_BENCHMARKS=ON",
-        ],
-        cwd=project_root,
-    )
-    run_command(["cmake", "--build", str(build_dir), "--target", "benchmarks"], cwd=project_root)
-
-
-def list_benchmark_executables(build_dir: Path) -> List[Path]:
+def list_benchmark_executables(build_dir: Path, include_exploratory: bool = False) -> List[Path]:
     bench_dir = build_dir / "tools" / "benchmark"
     if not bench_dir.exists():
         return []
-    executables = sorted(p for p in bench_dir.glob("benchmark_*") if os.access(p, os.X_OK))
+    executables = sorted(
+        p
+        for p in bench_dir.glob("benchmark_*")
+        if p.is_file()
+        and os.access(p, os.X_OK)
+        and (include_exploratory or p.stem not in EXPLORATORY_BENCHMARKS)
+    )
     return executables
 
 
@@ -317,6 +320,8 @@ def run_benchmark_executable(
         cmd.append(f"--benchmark_filter={benchmark_filter}")
     if repetitions:
         cmd.append(f"--benchmark_repetitions={repetitions}")
+        # 重复测量必须保留每次 iteration；只报聚合值会让后续无法审计离散度。
+        cmd.append("--benchmark_report_aggregates_only=false")
 
     if time_command:
         cmd = [time_command, "-v", *cmd]
@@ -335,19 +340,35 @@ def merge_benchmark_results(results: Iterable[Dict[str, Any]]) -> Dict[str, Any]
 
 
 def extract_benchmark_metrics(data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    metrics = []
+    """从 Google Benchmark JSON 提取按 benchmark 分组的 wall-time 摘要。
+
+    `mean_time_ms` 是为了兼容既有可视化 schema 保留的键名；内容现在是
+    iteration wall time 的中位数（旧数据无 wall counter 时回退 CPU time），
+    不再使用会被 WSL2/调度噪声放大的 real_time。
+    """
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
     for entry in data.get("benchmarks", []):
-        name = entry.get("name", "")
-        real_time = float(entry.get("real_time", 0.0))
-        bytes_per_second = float(entry.get("bytes_per_second", 0.0) or 0.0)
-        items_per_second = float(entry.get("items_per_second", 0.0) or 0.0)
+        if is_iteration(entry):
+            grouped.setdefault(sample_name(str(entry.get("name", ""))), []).append(entry)
+
+    metrics = []
+    for name, entries in sorted(grouped.items()):
+        walls = [wall_seconds(entry) for entry in entries]
+        reads = [read_count(entry) for entry in entries]
+        bytes_read = [input_bytes(entry) for entry in entries]
+        read_rates = [r / w for r, w in zip(reads, walls) if r > 0.0 and w > 0.0]
+        byte_rates = [b / w / 1e6 for b, w in zip(bytes_read, walls) if b > 0.0 and w > 0.0]
         metrics.append(
             {
                 "name": name,
-                "iterations": entry.get("iterations", 0),
-                "mean_time_ms": real_time,
-                "throughput_mbps": bytes_per_second / 1e6 if bytes_per_second else 0.0,
-                "throughput_reads_per_sec": items_per_second,
+                "iterations": len(entries),
+                "mean_time_ms": median(walls) * 1000.0 if walls else 0.0,
+                "median_wall_seconds": median(walls) if walls else 0.0,
+                "throughput_mbps": median(byte_rates) if byte_rates else 0.0,
+                "throughput_reads_per_sec": median(read_rates) if read_rates else 0.0,
+                "time_source": "steady_clock"
+                if any(counter(entry, "wall_seconds") > 0.0 for entry in entries)
+                else "cpu_time",
             }
         )
     return metrics
@@ -441,19 +462,34 @@ def build_compiler_report(
     clean_build: bool,
     skip_build: bool,
     time_command: Optional[str],
+    include_exploratory: bool,
 ) -> CompilerReport:
     build_script = project_root / "scripts" / "core" / "build"
     if not skip_build:
-        build_cmd = [str(build_script), "-c", compiler, "-t", "Release"]
+        # benchmark 依赖（benchmark/nlohmann_json）是按需 Conan 图；必须通过
+        # build 脚本显式打开，而不是事后只翻转 CMake cache。
+        build_cmd = [
+            str(build_script),
+            "-c",
+            compiler,
+            "-t",
+            "Release",
+            "-b",
+            str(build_dir),
+            "--benchmarks",
+        ]
         if clean_build:
             build_cmd.append("--clean")
         run_command(build_cmd, cwd=project_root, capture_output=False)
+    elif not (build_dir / "CMakeCache.txt").exists():
+        raise RuntimeError(f"Build directory not configured: {build_dir}")
 
-    ensure_benchmark_targets(project_root, build_dir)
-
-    benchmark_executables = list_benchmark_executables(build_dir)
+    benchmark_executables = list_benchmark_executables(build_dir, include_exploratory)
     if not benchmark_executables:
-        raise RuntimeError(f"No benchmark executables found in {build_dir}")
+        raise RuntimeError(
+            f"No benchmark executables found in {build_dir}; "
+            "build with ./scripts/core/build --benchmarks or omit --skip-build"
+        )
 
     combined_results: List[Dict[str, Any]] = []
     max_rss_kb = 0
@@ -498,11 +534,16 @@ def main() -> None:
     parser.add_argument("--clean", action="store_true", help="Clean build directories")
     parser.add_argument("--compiler", action="append", help="Compiler to run (gcc/clang)")
     parser.add_argument("--no-time", action="store_true", help="Disable max RSS collection")
+    parser.add_argument(
+        "--include-exploratory",
+        action="store_true",
+        help="Include benchmark_concurrency in the comparison (excluded by default)",
+    )
 
     args = parser.parse_args()
 
     project_root = get_project_root()
-    output_dir = project_root / "docs" / "benchmark-reports" / "compiler"
+    output_dir = project_root / "docs" / "performance" / "benchmark-reports" / "compiler"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     compilers = args.compiler or list(DEFAULT_COMPILERS)
@@ -537,6 +578,7 @@ def main() -> None:
             clean_build=args.clean,
             skip_build=args.skip_build,
             time_command=time_command,
+            include_exploratory=args.include_exploratory,
         )
 
     if "gcc" not in reports or "clang" not in reports:

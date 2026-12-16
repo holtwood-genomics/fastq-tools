@@ -11,7 +11,18 @@ This root changelog is the maintained project history. Older granular work logs 
 
 ## [Unreleased]
 
-（暂无）
+### Added
+- `scripts/core/build --benchmarks`：单一开关同步 Conan `build_benchmarks`、CMake `BUILD_BENCHMARKS` 与依赖 hash，避免手工翻转 CMake cache 时 toolchain 缺少 benchmark/nlohmann_json。
+- test/lint 在使用构建目录前校验 CMakeCache 的源码/构建路径，仓库目录移动或组织改名后失败快并提示 `--clean`，不再表现为全量测试 `Not Run`。
+- Release 门禁同步校验 Conan recipe version、CMake project version 与 tag，阻止版本元数据漂移进入发布。
+
+### Changed
+- 默认 CLI/库依赖图不再包含 `nlohmann_json`；它与 Google Benchmark 只在 `BUILD_BENCHMARKS=ON` 的测量构建中启用，`test_benchmark` 同步改为 opt-in。`conan.lock` 改为覆盖默认 + benchmark 两张图的超集锁。
+- 内部 `logging.h` 从公共 include 树移入 `src/`；公共 API 不变，fmt 不再因该内部头经 `fq_runtime` 全局传播。
+- `compiler_benchmark.py` 复用正式 runner 的 wall-time/counter 测量口径，默认排除探索性 `benchmark_concurrency`，并改用 `build/<compiler>-release` 与 `docs/performance/benchmark-reports/compiler/`。
+
+### Fixed
+- Conan recipe version 从 4.1.0 同步到 4.2.0；OpenSpec 生命周期、issues 索引与 ARM64 Conan profile 文档补齐已发布/现状事实。
 
 ## [4.2.0] - 2026-11-18
 

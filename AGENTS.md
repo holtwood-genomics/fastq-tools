@@ -25,6 +25,7 @@
 ./scripts/core/build --compiler gcc --type Debug  # GCC Debug
 ./scripts/core/build --sanitizer asan             # ASan 构建
 ./scripts/core/build --coverage                   # 覆盖率构建
+./scripts/core/build --benchmarks                 # opt-in benchmark 目标与依赖
 ```
 
 ## 测试命令

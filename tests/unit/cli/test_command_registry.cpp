@@ -10,9 +10,9 @@
 #include <string>
 
 #include "command_registry.h"
+#include "logging.h"
 
 #include "commands/command_interface.h"
-#include <fqtools/logging.h>
 #include <gtest/gtest.h>
 
 using namespace fq::cli;

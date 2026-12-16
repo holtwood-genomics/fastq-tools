@@ -25,9 +25,14 @@
 
 ## 基准测试工具
 
-benchmark 目标要求构建目录以 `-DBUILD_BENCHMARKS=ON` 配置（benchmark、nlohmann_json、GoogleTest 由 Conan 按需加入）：
+benchmark 目标是显式 opt-in：`./scripts/core/build --benchmarks` 会同步生成带
+benchmark/nlohmann_json 的 Conan toolchain 并以 `-DBUILD_BENCHMARKS=ON` 配置 CMake。
+不要只手工翻转 CMake cache，否则 toolchain 中可能没有这些按需依赖。
 
 ```bash
+# 首次或依赖变化后：构建 opt-in benchmark 目标
+./scripts/core/build --benchmarks -b build/clang-release
+
 # 构建并运行全部生产基准，raw JSON + median/CV 输出到
 # docs/performance/benchmark-reports/results/
 cmake --build build/clang-release --target run_benchmarks
@@ -106,8 +111,8 @@ cmake --build build/clang-release --target benchmark_concurrency
 **如何在本仓库跑一次对比**：
 
 ```bash
-# 1. 构建 FastQTools 基准（需 -DBUILD_BENCHMARKS=ON 配置的构建目录）
-cmake --build build/clang-release --target benchmarks
+# 1. 构建 FastQTools 基准（同步 Conan toolchain 与 CMake 选项）
+./scripts/core/build --benchmarks -b build/clang-release
 
 # 2. 跑 FastQTools 基准
 ./build/clang-release/tools/benchmark/benchmark_fastq_io --benchmark_format=json
