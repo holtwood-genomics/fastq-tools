@@ -61,5 +61,8 @@ grep -rl "根因" issues/*.md                  # 有根因分析的
 |---|------|------|------|------|
 | 001 | [stat 机器可读 JSON 输出](./001-stat-json-output.md) | closed | enhancement | 2026-07-28 |
 | 002 | [macOS 构建支持](./002-macos-build-support.md) | closed | enhancement | 2026-07-28 |
+| 003 | [单测 StderrCapture 硬编码 /tmp 路径导致段错误](./003-stderr-capture-hardcoded-path.md) | closed | bug, test | 2026-08-30 |
+| 004 | [benchmark 报告脚本仍使用 legacy real_time 口径](./004-benchmark-reporting-legacy-metrics.md) | open | performance, refactor | 2026-12-08 |
+| 005 | [StatisticInterface 是无消费方的公共抽象](./005-statistic-interface-unused-public-abstraction.md) | open | refactor, decision | 2026-12-08 |
 
 > 新增/关闭时更新此表。
