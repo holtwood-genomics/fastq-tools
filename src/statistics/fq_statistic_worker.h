@@ -35,7 +35,8 @@ public:
      */
     explicit FqStatisticWorker(int qualOffset = 33,
                                size_t signatureKmerSize = 15,
-                               size_t duplicateEstimateSampleModulo = 1024);
+                               size_t duplicateEstimateSampleModulo = 1024,
+                               bool collectHeadKmers = true);
 
     /**
      * @brief 处理单个 FASTQ 记录批次并返回统计结果
@@ -51,6 +52,7 @@ private:
     int qualOffset_ = 33;                          ///< 质量分数偏移量
     size_t signatureKmerSize_ = 15;                ///< 头部 k-mer signature 长度
     size_t duplicateEstimateSampleModulo_ = 1024;  ///< duplicate 采样模数
+    bool collectHeadKmers_ = true;  ///< 是否统计头部 k-mer sketch（仅 signature 报告消费）
 };
 
 }  // namespace fq::statistics

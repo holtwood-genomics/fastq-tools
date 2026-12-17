@@ -163,10 +163,12 @@ private:
 
 FqStatisticWorker::FqStatisticWorker(int qualOffset,
                                      size_t signatureKmerSize,
-                                     size_t duplicateEstimateSampleModulo)
+                                     size_t duplicateEstimateSampleModulo,
+                                     bool collectHeadKmers)
     : qualOffset_(qualOffset),
       signatureKmerSize_(std::max<size_t>(1, signatureKmerSize)),
-      duplicateEstimateSampleModulo_(std::max<size_t>(1, duplicateEstimateSampleModulo)) {}
+      duplicateEstimateSampleModulo_(std::max<size_t>(1, duplicateEstimateSampleModulo)),
+      collectHeadKmers_(collectHeadKmers) {}
 
 auto FqStatisticWorker::calculateStats(const Batch& batch) -> IStatistic::Result {
     FqStatisticResult result;
@@ -190,7 +192,9 @@ auto FqStatisticWorker::calculateStats(const Batch& batch) -> IStatistic::Result
         }
 
         // 零拷贝取头部 k-mer：string_view::substr 会自动截断到实际长度。
-        if (len > 0) {
+        // sketch 只被 signature sidecar 消费；调用方未请求时应整体跳过，
+        // 这部分在随机数据上是逐读最贵的单项开销之一
+        if (collectHeadKmers_ && len > 0) {
             headKmers.add(std::string_view(read.seq).substr(0, signatureKmerSize_));
         }
 
@@ -202,31 +206,68 @@ auto FqStatisticWorker::calculateStats(const Batch& batch) -> IStatistic::Result
         // 碱基统计（查找表，无分支）；逐位置分布只记录前 kMaxPositionStats 个位置，
         // 全局总数始终完整累计。
         const size_t trackedLen = std::min(len, result.positionCount());
-        for (size_t i = 0; i < len; ++i) {
-            const size_t base = kBaseLut[static_cast<unsigned char>(seqPtr[i])];
-            ++result.baseTotals[base];
-            if (i < trackedLen) {
-                result.baseAt(i)[base]++;
-            }
-        }
 
         // 质量分数统计（clamp 到 [0, kMaxQual)）。
         // 上界取 min(seq, qual)：内置 reader 保证两者等长，但 calculateStats 是公共接口，
         // 自定义 IStatistic/IReader 可注入不等长记录，防御性限界避免堆越界读。
         const size_t qualLen = std::min(len, read.qual.size());
-        for (size_t i = 0; i < qualLen; ++i) {
-            // char 符号性平台差异：显式按 int8_t 解释，使非法字节（>=128）在
-            // x86/ARM 上一致视为负质量（与 AVX2 有符号比较语义一致）
-            int qVal = static_cast<int>(static_cast<std::int8_t>(read.qual[i])) - qualOffset_;
-            if (qVal < 0) {
-                qVal = 0;
+
+        if (qualLen == len) {
+            // 快路径（内置 reader 的常态）：seq/qual 等长，单次遍历同时更新
+            // 碱基与质量计数，消除逐 read 两遍独立扫描的循环开销。
+            // 逐位置段与纯全局段分离，内层不再携带 i < trackedLen 分支。
+            const char* qualPtr = read.qual.data();
+            for (size_t i = 0; i < trackedLen; ++i) {
+                const size_t base = kBaseLut[static_cast<unsigned char>(seqPtr[i])];
+                int qVal = static_cast<int>(static_cast<std::int8_t>(qualPtr[i])) - qualOffset_;
+                if (qVal < 0) {
+                    qVal = 0;
+                }
+                if (qVal >= kMaxQual) {
+                    qVal = kMaxQual - 1;
+                }
+                const auto qIdx = static_cast<size_t>(qVal);
+                ++result.baseTotals[base];
+                ++result.qualTotals[qIdx];
+                result.baseAt(i)[base]++;
+                result.qualityAt(i)[qIdx]++;
             }
-            if (qVal >= kMaxQual) {
-                qVal = kMaxQual - 1;
+            for (size_t i = trackedLen; i < len; ++i) {
+                const size_t base = kBaseLut[static_cast<unsigned char>(seqPtr[i])];
+                int qVal = static_cast<int>(static_cast<std::int8_t>(qualPtr[i])) - qualOffset_;
+                if (qVal < 0) {
+                    qVal = 0;
+                }
+                if (qVal >= kMaxQual) {
+                    qVal = kMaxQual - 1;
+                }
+                ++result.baseTotals[base];
+                ++result.qualTotals[static_cast<size_t>(qVal)];
             }
-            ++result.qualTotals[static_cast<size_t>(qVal)];
-            if (i < trackedLen) {
-                result.qualityAt(i)[qVal]++;
+        } else {
+            // 防御性回退：自定义来源可能注入 seq/qual 不等长的记录，
+            // 保持逐字段独立限界的原始语义
+            for (size_t i = 0; i < len; ++i) {
+                const size_t base = kBaseLut[static_cast<unsigned char>(seqPtr[i])];
+                ++result.baseTotals[base];
+                if (i < trackedLen) {
+                    result.baseAt(i)[base]++;
+                }
+            }
+            for (size_t i = 0; i < qualLen; ++i) {
+                // char 符号性平台差异：显式按 int8_t 解释，使非法字节（>=128）在
+                // x86/ARM 上一致视为负质量（与 AVX2 有符号比较语义一致）
+                int qVal = static_cast<int>(static_cast<std::int8_t>(read.qual[i])) - qualOffset_;
+                if (qVal < 0) {
+                    qVal = 0;
+                }
+                if (qVal >= kMaxQual) {
+                    qVal = kMaxQual - 1;
+                }
+                ++result.qualTotals[static_cast<size_t>(qVal)];
+                if (i < trackedLen) {
+                    result.qualityAt(i)[qVal]++;
+                }
             }
         }
     }

@@ -80,8 +80,8 @@ void CommonCliOptions::addOptions(cxxopts::Options& options) {
         "stdin <=4; 1 = serial)",
         cxxopts::value<std::string>()->default_value("auto"))(
         "batch-size",
-        "Batch size (reads per batch, default: 10000)",
-        cxxopts::value<size_t>()->default_value("10000"))(
+        "Batch size (reads per batch, default: 1000)",
+        cxxopts::value<size_t>()->default_value("1000"))(
         "profile",
         "Performance profile: default|lowMemory|highThroughput",
         cxxopts::value<std::string>()->default_value("default"))(

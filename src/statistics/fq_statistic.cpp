@@ -38,18 +38,22 @@ public:
 
     StatisticRuntimeAdapter(int qualityEncoding,
                             size_t signatureKmerSize,
-                            size_t duplicateEstimateSampleModulo)
+                            size_t duplicateEstimateSampleModulo,
+                            bool collectHeadKmers)
         : qualityEncoding_(qualityEncoding),
           signatureKmerSize_(signatureKmerSize),
-          duplicateEstimateSampleModulo_(duplicateEstimateSampleModulo) {}
+          duplicateEstimateSampleModulo_(duplicateEstimateSampleModulo),
+          collectHeadKmers_(collectHeadKmers) {}
 
     [[nodiscard]] auto makeResult() const -> result_type {
         return {};
     }
 
     [[nodiscard]] auto processBatch(const fq::io::FastqBatch& batch) const -> result_type {
-        FqStatisticWorker worker(
-            qualityEncoding_, signatureKmerSize_, duplicateEstimateSampleModulo_);
+        FqStatisticWorker worker(qualityEncoding_,
+                                 signatureKmerSize_,
+                                 duplicateEstimateSampleModulo_,
+                                 collectHeadKmers_);
         return worker.calculateStats(batch);
     }
 
@@ -63,6 +67,7 @@ private:
     int qualityEncoding_;
     size_t signatureKmerSize_;
     size_t duplicateEstimateSampleModulo_;
+    bool collectHeadKmers_;
 };
 
 // 先写同目录临时文件、校验流状态、再原子 rename 发布——
@@ -178,7 +183,8 @@ public:
             runtime.execute(plan,
                             StatisticRuntimeAdapter{options_.qualityEncoding,
                                                     options_.signatureKmerSize,
-                                                    options_.duplicateEstimateSampleModulo});
+                                                    options_.duplicateEstimateSampleModulo,
+                                                    options_.collectHeadKmers});
         auto finalResult = std::move(outcome.result);
 
         fq::logging::info("Execution runtime finished. Aggregated results from all batches.");

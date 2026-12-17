@@ -15,14 +15,19 @@ This root changelog is the maintained project history. Older granular work logs 
 - `scripts/core/build --benchmarks`：单一开关同步 Conan `build_benchmarks`、CMake `BUILD_BENCHMARKS` 与依赖 hash，避免手工翻转 CMake cache 时 toolchain 缺少 benchmark/nlohmann_json。
 - test/lint 在使用构建目录前校验 CMakeCache 的源码/构建路径，仓库目录移动或组织改名后失败快并提示 `--clean`，不再表现为全量测试 `Not Run`。
 - Release 门禁同步校验 Conan recipe version、CMake project version 与 tag，阻止版本元数据漂移进入发布。
+- `StatisticOptions::collectHeadKmers` 与 `Pipeline::enableReadStatistics()` 第四参数（均默认 `true` 保持兼容）：head k-mer sketch 只在有消费方时统计。CLI `stat` 仅在请求 `--signature-report` 时开启，`filter --stat/--stat-json` 恒关闭——此前该 sketch 占 stat kernel 成本约三分之一却没有任何输出消费。→ 详见 `.agents/notes/implemented/feature/2026-12-16-stat-head-kmer-feature-gate.md`
 
 ### Changed
 - 默认 CLI/库依赖图不再包含 `nlohmann_json`；它与 Google Benchmark 只在 `BUILD_BENCHMARKS=ON` 的测量构建中启用，`test_benchmark` 同步改为 opt-in。`conan.lock` 改为覆盖默认 + benchmark 两张图的超集锁。
 - 内部 `logging.h` 从公共 include 树移入 `src/`；公共 API 不变，fmt 不再因该内部头经 `fq_runtime` 全局传播。
 - `compiler_benchmark.py` 复用正式 runner 的 wall-time/counter 测量口径，默认排除探索性 `benchmark_concurrency`，并改用 `build/<compiler>-release` 与 `docs/performance/benchmark-reports/compiler/`。
+- 默认 `--batch-size` / `ProcessingOptions::batchSize` 从 10000 下调到 1000：Reader 批读取修复后小 batch 的 remainder 惩罚消失，更细的 token 显著改善并行 overlap（1M×150bp：heavy filter t4 median 0.117→0.061 s，stat t4 0.175→0.092 s），顺序路径对各档 batchSize 不敏感，峰值 RSS 约 48 MB→9 MB。→ 详见 `.agents/notes/implemented/bug-fix/2026-12-16-reader-batch-target-clipping.md`
+- 统计主扫描在 seq/qual 等长（内置 reader 常态）时融合为单次遍历，并按逐位置段/纯全局段拆分消除内层分支；不等长记录保持原防御性分段语义，输出逐字节一致。→ 详见 `.agents/notes/implemented/simplification/2026-12-16-stat-fused-scan-loop.md`
 
 ### Fixed
 - Conan recipe version 从 4.1.0 同步到 4.2.0；OpenSpec 生命周期、issues 索引与 ARM64 Conan profile 文档补齐已发布/现状事实。
+- `FastqReader` 批读取目标改为精确裁剪：read 长度裁剪到 `targetBytes - currentSize`，且只有解析零进展时才强制多读一个 chunk。此前无条件的 `buffered + chunk` 下限加整块读取会让小 batch 的 remainder 搬运量放大约一个数量级，batch=1000 的 8 线程流水线反而比单线程慢一倍。
+- `FastqWriterTest.WritesUncompressedStdoutDash` 在重定向 stdout 前先 `fflush`：此前 gtest 启动横幅的缓冲内容会在捕获阶段落入文件，单独运行该用例必败（整跑时被前序测试的 flush 恰好掩盖）。
 
 ## [4.2.0] - 2026-11-18
 

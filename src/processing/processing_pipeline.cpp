@@ -45,6 +45,7 @@ public:
     int qualityEncoding_ = 33;
     std::size_t signatureKmerSize_ = 15;
     std::size_t duplicateEstimateSampleModulo_ = 1024;
+    bool collectHeadKmers_ = true;
     fq::statistics::FqStatisticResult qc_;
 
     auto run() -> ProcessingStatistics;
@@ -58,8 +59,10 @@ public:
         Token partial;
         applyOperations(batch, partial.processing);
         if (collectQc_) {
-            fq::statistics::FqStatisticWorker worker(
-                qualityEncoding_, signatureKmerSize_, duplicateEstimateSampleModulo_);
+            fq::statistics::FqStatisticWorker worker(qualityEncoding_,
+                                                     signatureKmerSize_,
+                                                     duplicateEstimateSampleModulo_,
+                                                     collectHeadKmers_);
             partial.qc = worker.calculateStats(batch);
         }
         return partial;
@@ -126,11 +129,13 @@ void Pipeline::addReadPredicate(std::unique_ptr<ReadPredicateInterface> predicat
 
 void Pipeline::enableReadStatistics(int qualityEncoding,
                                     std::size_t signatureKmerSize,
-                                    std::size_t duplicateEstimateSampleModulo) {
+                                    std::size_t duplicateEstimateSampleModulo,
+                                    bool collectHeadKmers) {
     impl_->collectQc_ = true;
     impl_->qualityEncoding_ = qualityEncoding;
     impl_->signatureKmerSize_ = signatureKmerSize;
     impl_->duplicateEstimateSampleModulo_ = duplicateEstimateSampleModulo;
+    impl_->collectHeadKmers_ = collectHeadKmers;
 }
 
 auto Pipeline::hasReadStatistics() const -> bool {

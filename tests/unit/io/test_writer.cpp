@@ -304,6 +304,10 @@ TEST_F(FastqWriterTest, WritesUncompressedStdoutDash) {
     ASSERT_GE(outFd, 0);
     const int savedStdout = ::dup(STDOUT_FILENO);
     ASSERT_GE(savedStdout, 0);
+    // 重定向前先排空无输出缓冲：gtest 启动横幅等已缓冲内容否则会在
+    // 下方的 fflush 时落入捕获文件（单测单独运行时必现，整跑时被前序
+    // 测试的flush恰好掩盖）
+    fflush(stdout);
     ASSERT_EQ(::dup2(outFd, STDOUT_FILENO), STDOUT_FILENO);
     ::close(outFd);
 
