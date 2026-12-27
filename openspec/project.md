@@ -6,10 +6,10 @@
 - **Lifecycle**: stable (v4.2.0 published through the controlled tag/draft/manual release gate)
 - **Category**: tool
 - **Maintainer**: @holtwood
-- **Supported platforms**: Linux x86_64/aarch64 native; macOS source build; Windows via WSL/Docker
+- **Supported platforms**: Linux x86_64/aarch64 native (唯一受支持验证平台；macOS 便利脚本不作兼容承诺；Windows 经 WSL/Linux 容器)
 - **Release channel**: GitHub Releases (tag-triggered draft + manual publish; v4.2.0 published)
 - **Security contact**: organization `SECURITY.md`; private vulnerability reporting enabled
-- **Last reviewed**: 2026-12-08
+- **Last reviewed**: 2026-12-27
 - **Language**: C++23 (CMake + Conan + Ninja)
 
 ## Core contracts

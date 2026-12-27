@@ -16,6 +16,7 @@ v4 生产基准的摘要层按 benchmark 名称选择时间字段：名字含 `s
 4. `benchmark_fastq_io` 增加 gzip 输入场景；`benchmark_concurrency` 增加 gzip 输出变体，并新增 `benchmarks_concurrency` 目标。`run_benchmarks.py` 默认按名字排除 `benchmark_concurrency`，只有显式 `--include-exploratory` 才纳入，避免“构建过探索性目标”污染固定基线。
 5. 旧报告没有 `wall_seconds` 时回退到 `cpu_time`，并在 summary 标记 `time_source=cpu_time`；不假装旧数据与新数据同口径。
 6. 2026-12-08 同步：`compiler_benchmark.py` 不再自行解释 `real_time`，而是复用 `run_benchmarks.py` 的 wall/counter/unit helper，并默认排除探索性 `benchmark_concurrency`；`mean_time_ms` 仅为兼容既有可视化 schema 保留键名，内容按 iteration wall median 填充。
+7. 2026-12-27 同步：`report_generator.py`、`regression_detector.py`、`badge_generator.py` 与 `scripts/dev/performance/benchmark` 全部收口到同一口径——直接消费 `run_benchmarks.py` 产出的 `*.summary.json` 或经 `run_benchmarks.summarize()` 从 raw iteration 重建，不再消费 `real_time`，并在回归报告中显式告警 `time_source` 不一致与 `high-cv`（关闭 `issues/004`）。
 
 ## Alternatives considered
 

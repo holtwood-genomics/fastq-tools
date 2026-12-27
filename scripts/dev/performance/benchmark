@@ -176,24 +176,35 @@ cmd_visualize() {
     python3 "$PROJECT_ROOT/tools/benchmark/visualization_report.py" $visualize_args
 }
 
-# 运行基准测试
+# 运行基准测试（薄封装正式 runner，统一重复测量、aggregates-only=false 与 median/CV 契约）
 cmd_run() {
-    local output_file=""
-    local benchmark_args=""
+    local output_dir=""
+    local filter_expr=""
+    local repetitions="5"
+    local include_exploratory=false
+    local enforce_cv=false
 
     while [[ $# -gt 0 ]]; do
         case $1 in
-            --output|-o)
-                output_file="$2"
+            --output|-o|--output-dir)
+                output_dir="$2"
                 shift 2
                 ;;
             --filter)
-                benchmark_args="$benchmark_args --benchmark_filter=$2"
+                filter_expr="$2"
                 shift 2
                 ;;
             --repetitions)
-                benchmark_args="$benchmark_args --benchmark_repetitions=$2"
+                repetitions="$2"
                 shift 2
+                ;;
+            --include-exploratory)
+                include_exploratory=true
+                shift
+                ;;
+            --enforce-cv)
+                enforce_cv=true
+                shift
                 ;;
             *)
                 shift
@@ -204,38 +215,38 @@ cmd_run() {
     check_build
     ensure_dirs
 
-    if [[ -z "$output_file" ]]; then
-        local timestamp
-        timestamp=$(date +%Y-%m-%d_%H-%M-%S)
-        local commit
-        commit=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-        output_file="$BENCHMARK_DIR/results/${timestamp}_${commit}.json"
+    if [[ -z "$output_dir" ]]; then
+        output_dir="$BENCHMARK_DIR/results"
     fi
 
-    log_info "Running benchmarks..."
+    log_info "Running production benchmark suite via run_benchmarks.py..."
 
-    local benchmark_exe="$BUILD_DIR/tools/benchmark/benchmark_fastq_io"
-
-    if [[ -x "$benchmark_exe" ]]; then
-        log_info "Running: benchmark_fastq_io"
-        "$benchmark_exe" \
-            --benchmark_format=json \
-            --benchmark_out="$output_file" \
-            $benchmark_args
-
-        log_success "Results saved to: $output_file"
-    else
-        log_error "Benchmark executable not found: $benchmark_exe"
-        log_info "Please build with: ./scripts/core/build --benchmarks -b $BUILD_DIR"
-        exit 1
+    local runner_args=(
+        --build-dir "$BUILD_DIR"
+        --output-dir "$output_dir"
+        --repetitions "$repetitions"
+    )
+    if [[ -n "$filter_expr" ]]; then
+        runner_args+=(--filter "$filter_expr")
     fi
+    if [[ "$include_exploratory" == "true" ]]; then
+        runner_args+=(--include-exploratory)
+    fi
+    if [[ "$enforce_cv" == "true" ]]; then
+        runner_args+=(--enforce-cv)
+    fi
+
+    python3 "$TOOLS_DIR/run_benchmarks.py" "${runner_args[@]}"
+    log_success "Results and summaries saved to: $output_dir"
 
     if [[ "$CI_MODE" == "true" ]]; then
         local baseline="$BENCHMARK_DIR/baselines/default.json"
-        if [[ -f "$baseline" ]]; then
-            log_info "Checking for regressions..."
+        local current_summary
+        current_summary=$(ls -t "$output_dir"/*.summary.json 2>/dev/null | head -1 || true)
+        if [[ -f "$baseline" && -n "$current_summary" ]]; then
+            log_info "Checking for regressions against $baseline..."
             python3 "$TOOLS_DIR/regression_detector.py" \
-                "$baseline" "$output_file" \
+                "$baseline" "$current_summary" \
                 --google-benchmark --ci
         fi
     fi
@@ -270,8 +281,11 @@ cmd_report() {
     ensure_dirs
 
     if [[ -z "$input_file" ]]; then
-        # pipefail 下无结果文件时 ls 失败不应中断脚本，由下方空值检查统一报错
-        input_file=$(ls -t "$BENCHMARK_DIR/results"/*.json 2>/dev/null | head -1 || true)
+        # 优先消费 run_benchmarks.py 产出的 summary JSON，再回退原始 JSON
+        input_file=$(ls -t "$BENCHMARK_DIR/results"/*.summary.json 2>/dev/null | head -1 || true)
+        if [[ -z "$input_file" ]]; then
+            input_file=$(ls -t "$BENCHMARK_DIR/results"/*.json 2>/dev/null | head -1 || true)
+        fi
         if [[ -z "$input_file" ]]; then
             log_error "No benchmark results found"
             exit 1
@@ -344,8 +358,11 @@ cmd_baseline() {
             local source="${2:-}"
 
             if [[ -z "$source" ]]; then
-                # pipefail 下无结果文件时 ls 失败不应中断脚本，由下方空值检查统一报错
-                source=$(ls -t "$BENCHMARK_DIR/results"/*.json 2>/dev/null | head -1 || true)
+                # 优先取最新 summary JSON，确保基线包含正式 wall_seconds/median/CV 口径
+                source=$(ls -t "$BENCHMARK_DIR/results"/*.summary.json 2>/dev/null | head -1 || true)
+                if [[ -z "$source" ]]; then
+                    source=$(ls -t "$BENCHMARK_DIR/results"/*.json 2>/dev/null | head -1 || true)
+                fi
                 if [[ -z "$source" ]]; then
                     log_error "No benchmark results found"
                     exit 1

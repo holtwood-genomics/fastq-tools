@@ -113,12 +113,13 @@ if(ENABLE_TSAN)
     )
 endif()
 
-# benchmark runner/compiler 对比的纯 Python 单测：验证探索性目标默认排除与 wall/cpu 口径回退。
+# benchmark runner/compiler/reporting 的纯 Python 单测：验证探索性目标排除与统一 wall/cpu/CV 口径。
 add_test(
     NAME benchmark_runner_test
     COMMAND ${Python3_EXECUTABLE} -m unittest
         tools.benchmark.scripts.test_run_benchmarks
         tools.benchmark.scripts.test_compiler_benchmark
+        tools.benchmark.scripts.test_benchmark_reporting
 )
 set_tests_properties(benchmark_runner_test PROPERTIES
     LABELS "unit"

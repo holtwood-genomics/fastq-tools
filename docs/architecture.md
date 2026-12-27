@@ -206,18 +206,17 @@ CI（`.github/workflows/ci.yml`）的触发策略是**轻量自动、重任务�
 
 ## 性能特征
 
-v4 性能快照固定为 1M reads × 150 bp、seed=42、5 次重复，并直接调用生产 Reader/Writer/Pipeline/`FqStatisticWorker`：
+代表性复测样本固定为 1M reads × 150 bp、seed=42，采用 `steady_clock` wall + CPU 双时钟口径（Ryzen 7 8845HS，12 vCPU，zlib-ng `zlib_compat` 已链接；完整原始 JSON、环境与优化门槛见 [`docs/performance`](./performance/README.md)）：
 
-| 工作负载 | 结果 |
-|----------|------|
-| FASTQ reader | 202,903 reads/s（61.3 MiB/s） |
-| plain writer，single API | 117,444 reads/s（35.5 MiB/s） |
-| gzip-6 writer，single API | 7,194 reads/s（2.2 MiB/s） |
-| filter baseline | 125,623 reads/s（38.0 MiB/s） |
+| 工作负载 | 结果（同机同口径） | 说明 |
+|----------|--------------------|------|
+| `stat`（`-t 1` vs 默认 `auto`） | 0.75 s → 0.23 s | 并行段占主导，输出逐字段一致 |
+| `filter`（plain 输出，`-t 1` vs `auto`） | 0.44 s → 0.37 s | 轻过滤下受串行解析钳制 |
+| gzip reader（zlib-ng） | ~555 ms（~1.80M reads/s） | 固定同一 gzip 流 A/B 较系统 zlib 约 1.44–1.47x |
+| gzip-6 writer（串行单流，含 `finish()`） | ~7.13–7.16 s（~140k reads/s） | 同机 A/B 较系统 zlib 约 2.6x；1→4 线程仍受单流压缩钳制 |
+| `filter` + `--gzip-block-mb`（1M×150 bp） | 4t ~2.18 s / 8t ~1.40 s（串行 ~7.8 s） | opt-in 多 member 块级并行，解压内容一致、压缩字节不同 |
 
-这些数值仅用于同机器、同命令的相对比较；当前 WSL2 的 `real_time` 被放大，stat CPU clock 的重复 CV 也超过 5%，因此没有据此实施 Writer 或统计热点优化。完整原始 JSON、环境和优化门槛见 [`docs/performance`](./performance/README.md)。
-
-2026-11-05 的 benchmark harness 改为 `steady_clock` wall + CPU 双时钟，并补齐 writer `finish()`、gzip 输入和线程扩展场景。复测样本（Ryzen 7 8845HS，12 vCPU，1M×150 bp）显示：`stat` 默认 auto 0.23 s vs `-t 1` 0.75 s，输出逐字段一致；`filter` plain 输出 0.37 s vs 0.44 s。随后发现 Conan 声明的 zlib-ng 实际未链接（`find_package(ZLIB)` 回退到系统 zlib），启用 `zlib_compat` 后 gzip reader 约 555 ms / 1.80M reads/s（固定同一 gzip 流 A/B 约 1.44–1.47x，5 轮；直接 benchmark 1.65x 混入流差异，`stat` 1.2x 被统计稀释），gzip-6 writer 约 7.13–7.16 s / 139.6–140.3k reads/s；相比系统 zlib 约 2.6x（A/B 交替）。gzip 输出 1→4 线程约 130.9k→134.9k reads/s，说明压缩仍是串行瓶颈，线程扩展尚未解决。旧 v4 的 `real_time`/CV 不可与新报告直接比较。
+> 历史参考：早期 `v4-baseline/2026-07-17` 快照受旧 harness 的 WSL2 `real_time` 放大与系统 zlib 回退影响（如旧表记录 gzip-6 writer 为 7,194 reads/s），不可与上述 `steady_clock` + zlib-ng 口径直接横向比较；历史原始快照仍归档于 [`docs/performance/benchmark-reports`](./performance/benchmark-reports/README.md)。
 
 #### 已知限制：串行段的吞吐天花板
 

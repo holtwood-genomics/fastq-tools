@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any
 
 try:
+    from . import run_benchmarks
+except ImportError:
+    import run_benchmarks  # type: ignore[no-redef]
+
+try:
     import matplotlib.pyplot as plt
     import matplotlib.dates as mdates
     HAS_MATPLOTLIB = True
@@ -35,6 +40,9 @@ class BenchmarkResult:
     peak_memory_bytes: int = 0
     thread_count: int = 1
     input_size: int = 0
+    time_source: str = "unknown"
+    cv_percent: float = 0.0
+    cv_status: str = "unknown"
 
 
 @dataclass
@@ -66,11 +74,84 @@ class ReportGenerator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.charts_dir.mkdir(parents=True, exist_ok=True)
     
+    @staticmethod
+    def _infer_category(name: str) -> str:
+        lower = name.lower()
+        if "reader" in lower or "writer" in lower or "gzip" in lower:
+            return "io"
+        if "filter" in lower or "pipeline" in lower:
+            return "filter"
+        if "stat" in lower:
+            return "stat"
+        if "pool" in lower:
+            return "memory"
+        return "unknown"
+
+    @staticmethod
+    def _is_runner_summary(data: Dict[str, Any]) -> bool:
+        benchmarks = data.get("benchmarks")
+        if not isinstance(benchmarks, list):
+            return False
+        if "repetitions_requested" in data and "source" in data:
+            return True
+        return any(
+            isinstance(entry, dict)
+            and ("median_wall_seconds" in entry or "time_source" in entry)
+            for entry in benchmarks
+        )
+
+    def _report_from_summary(
+        self, summary: Dict[str, Any], context: Optional[Dict[str, Any]] = None
+    ) -> BenchmarkReport:
+        ctx = context or {}
+        metadata = SystemMetadata(
+            timestamp=str(summary.get("generated_at") or ctx.get("date") or datetime.now().isoformat()),
+            git_commit="unknown",
+            git_branch="unknown",
+            cpu_model=str(ctx.get("cpu_model", "unknown")),
+            core_count=int(ctx.get("num_cpus", 0) or 0),
+            memory_bytes=0,
+            os_version=str(ctx.get("library_build_type", "unknown")),
+            compiler_version="unknown",
+        )
+
+        results: List[BenchmarkResult] = []
+        for entry in summary.get("benchmarks", []):
+            name = str(entry.get("name", ""))
+            median_wall_seconds = float(entry.get("median_wall_seconds", 0.0) or 0.0)
+            if median_wall_seconds <= 0.0:
+                median_wall_seconds = float(entry.get("median_time", 0.0) or 0.0) / 1000.0
+            cv_percent = float(entry.get("cv_percent", 0.0) or 0.0)
+            median_ns = median_wall_seconds * 1e9
+            results.append(
+                BenchmarkResult(
+                    name=name,
+                    category=self._infer_category(name),
+                    iterations=int(entry.get("repetitions", 0) or 0),
+                    mean_time_ns=median_ns,
+                    std_dev_ns=median_ns * (cv_percent / 100.0) if cv_percent > 0.0 else 0.0,
+                    throughput_mbps=float(entry.get("median_mib_per_s", 0.0) or 0.0),
+                    throughput_reads_per_sec=float(entry.get("median_reads_per_s", 0.0) or 0.0),
+                    peak_memory_bytes=int(float(entry.get("peak_memory_bytes", 0.0) or 0.0)),
+                    time_source=str(entry.get("time_source", "unknown")),
+                    cv_percent=cv_percent,
+                    cv_status=str(entry.get("cv_status", "unknown")),
+                )
+            )
+        return BenchmarkReport(metadata=metadata, results=results)
+
     def load_result(self, path: Path) -> BenchmarkReport:
-        """加载单个 JSON 结果文件"""
+        """加载单个 JSON 结果文件（自动识别 runner summary / raw Google Benchmark / 历史 DataCollector 格式）"""
         with open(path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        
+
+        if self._is_runner_summary(data):
+            return self._report_from_summary(data)
+
+        if "benchmarks" in data and "results" not in data:
+            summary = run_benchmarks.summarize(data, path.stem, repetitions=0)
+            return self._report_from_summary(summary, context=data.get("context"))
+
         metadata = SystemMetadata(
             timestamp=data['metadata'].get('timestamp', ''),
             git_commit=data['metadata'].get('gitCommit', ''),
@@ -81,7 +162,7 @@ class ReportGenerator:
             os_version=data['metadata'].get('osVersion', ''),
             compiler_version=data['metadata'].get('compilerVersion', '')
         )
-        
+
         results = []
         for r in data.get('results', []):
             results.append(BenchmarkResult(
@@ -96,52 +177,35 @@ class ReportGenerator:
                 throughput_reads_per_sec=r.get('throughputReadsPerSec', 0.0),
                 peak_memory_bytes=r.get('peakMemoryBytes', 0),
                 thread_count=r.get('threadCount', 1),
-                input_size=r.get('inputSize', 0)
+                input_size=r.get('inputSize', 0),
+                time_source=r.get('timeSource', 'legacy'),
             ))
-        
+
         return BenchmarkReport(metadata=metadata, results=results)
-    
-    def load_google_benchmark_json(self, path: Path) -> BenchmarkReport:
-        """加载 Google Benchmark 输出的 JSON 文件"""
+
+    def load_summary_json(self, path: Path) -> BenchmarkReport:
+        """加载 run_benchmarks.py 生成的 .summary.json 文件"""
         with open(path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        
-        # 从 context 提取系统信息
-        context = data.get('context', {})
-        metadata = SystemMetadata(
-            timestamp=context.get('date', datetime.now().isoformat()),
-            git_commit='unknown',
-            git_branch='unknown',
-            cpu_model=context.get('cpu_model', 'unknown'),
-            core_count=context.get('num_cpus', 0),
-            memory_bytes=0,
-            os_version=context.get('library_build_type', 'unknown'),
-            compiler_version='unknown'
-        )
-        
-        results = []
-        for bench in data.get('benchmarks', []):
-            name = bench.get('name', '')
-            # 解析类别
-            category = 'unknown'
-            if 'Reader' in name or 'Writer' in name:
-                category = 'io'
-            elif 'Filter' in name:
-                category = 'filter'
-            elif 'Stat' in name:
-                category = 'stat'
-            
-            results.append(BenchmarkResult(
-                name=name,
-                category=category,
-                iterations=bench.get('iterations', 0),
-                mean_time_ns=bench.get('real_time', 0.0) * 1e6,  # ms to ns
-                std_dev_ns=0.0,
-                throughput_mbps=bench.get('bytes_per_second', 0.0) / 1e6 if bench.get('bytes_per_second') else 0.0,
-                throughput_reads_per_sec=bench.get('items_per_second', 0.0),
-            ))
-        
-        return BenchmarkReport(metadata=metadata, results=results)
+        if not self._is_runner_summary(data):
+            raise ValueError(f"Not a run_benchmarks summary JSON: {path}")
+        return self._report_from_summary(data)
+
+    def load_google_benchmark_json(self, path: Path) -> BenchmarkReport:
+        """加载 Google Benchmark 原始 JSON 或 run_benchmarks.py summary JSON。
+
+        统一复用 run_benchmarks.summarize()：优先使用 harness 记录的 steady_clock
+        wall_seconds（无 wall counter 时回退到按 time_unit 换算的 cpu_time），
+        只汇总 run_type=iteration 的样本，不再消费会被 WSL2 放大的 real_time。
+        """
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+
+        if self._is_runner_summary(data):
+            return self._report_from_summary(data)
+
+        summary = run_benchmarks.summarize(data, path.stem, repetitions=0)
+        return self._report_from_summary(summary, context=data.get("context"))
     
     def generate_markdown_report(self, report: BenchmarkReport, output_path: Optional[Path] = None) -> str:
         """生成 Markdown 格式报告"""
@@ -178,14 +242,18 @@ class ReportGenerator:
         for category, results in sorted(categories.items()):
             lines.append(f"### {category.upper()} Benchmarks")
             lines.append("")
-            lines.append("| Benchmark | Time (ms) | Throughput | Iterations |")
-            lines.append("|-----------|-----------|------------|------------|")
-            
+            lines.append("| Benchmark | Median Time (ms) | Throughput | Repetitions | Time Source | CV | Status |")
+            lines.append("|-----------|------------------|------------|-------------|-------------|----|--------|")
+
             for r in results:
                 time_ms = r.mean_time_ns / 1e6
                 throughput = self._format_throughput(r)
-                lines.append(f"| {r.name} | {time_ms:.2f} | {throughput} | {r.iterations} |")
-            
+                cv_text = f"{r.cv_percent:.2f}%" if r.cv_status != "unknown" else "-"
+                lines.append(
+                    f"| {r.name} | {time_ms:.2f} | {throughput} | {r.iterations} | "
+                    f"{r.time_source} | {cv_text} | {r.cv_status} |"
+                )
+
             lines.append("")
         
         content = "\n".join(lines)
@@ -208,7 +276,7 @@ class ReportGenerator:
 
     def _format_throughput(self, r: BenchmarkResult) -> str:
         if r.throughput_mbps > 0:
-            return f"{r.throughput_mbps:.2f} MB/s"
+            return f"{r.throughput_mbps:.2f} MiB/s"
         if r.throughput_reads_per_sec > 0:
             return self._format_rate(r.throughput_reads_per_sec, "reads/s")
         return "-"

@@ -16,6 +16,8 @@ This root changelog is the maintained project history. Older granular work logs 
 - test/lint 在使用构建目录前校验 CMakeCache 的源码/构建路径，仓库目录移动或组织改名后失败快并提示 `--clean`，不再表现为全量测试 `Not Run`。
 - Release 门禁同步校验 Conan recipe version、CMake project version 与 tag，阻止版本元数据漂移进入发布。
 - `StatisticOptions::collectHeadKmers` 与 `Pipeline::enableReadStatistics()` 第四参数（均默认 `true` 保持兼容）：head k-mer sketch 只在有消费方时统计。CLI `stat` 仅在请求 `--signature-report` 时开启，`filter --stat/--stat-json` 恒关闭——此前该 sketch 占 stat kernel 成本约三分之一却没有任何输出消费。→ 详见 `.agents/notes/implemented/feature/2026-12-16-stat-head-kmer-feature-gate.md`
+- `fq::error::IOError(filePath, detail)` 非 errno 构造重载，统一承载 zlib/gzip 压缩流错误；库调用方 `catch (const fq::error::IOError&)` 不再遗漏 gzip I/O 异常。
+- `FqStatisticResult::kMaxSampledSequenceHashes`（默认 65536）：为 duplicate 采样哈希表施加固定容量上限，闭合统计结果最后一处无界容器。→ 详见 `.agents/notes/implemented/bug-fix/2026-12-27-deterministic-bounded-duplicate-sampling.md`
 
 ### Changed
 - 默认 CLI/库依赖图不再包含 `nlohmann_json`；它与 Google Benchmark 只在 `BUILD_BENCHMARKS=ON` 的测量构建中启用，`test_benchmark` 同步改为 opt-in。`conan.lock` 改为覆盖默认 + benchmark 两张图的超集锁。
@@ -23,11 +25,18 @@ This root changelog is the maintained project history. Older granular work logs 
 - `compiler_benchmark.py` 复用正式 runner 的 wall-time/counter 测量口径，默认排除探索性 `benchmark_concurrency`，并改用 `build/<compiler>-release` 与 `docs/performance/benchmark-reports/compiler/`。
 - 默认 `--batch-size` / `ProcessingOptions::batchSize` 从 10000 下调到 1000：Reader 批读取修复后小 batch 的 remainder 惩罚消失，更细的 token 显著改善并行 overlap（1M×150bp：heavy filter t4 median 0.117→0.061 s，stat t4 0.175→0.092 s），顺序路径对各档 batchSize 不敏感，峰值 RSS 约 48 MB→9 MB。→ 详见 `.agents/notes/implemented/bug-fix/2026-12-16-reader-batch-target-clipping.md`
 - 统计主扫描在 seq/qual 等长（内置 reader 常态）时融合为单次遍历，并按逐位置段/纯全局段拆分消除内层分支；不等长记录保持原防御性分段语义，输出逐字节一致。→ 详见 `.agents/notes/implemented/simplification/2026-12-16-stat-fused-scan-loop.md`
+- duplicate 采样改用跨工具链确定的 64 位哈希（FNV-1a 64 + SplitMix64 终混洗）替代实现定义的 `std::hash<std::string_view>`，确保 GCC/libstdc++ 与 Clang/libc++ 下同一输入的 `#DuplicateEstimate` 一致。
+- `fq_processing` 的 `TBB::tbb` 依赖由 `PUBLIC` 收敛为 `PRIVATE`（仅直接测试/测量内部 `object_pool.h` 的目标显式私有链接）；`OneTbbExecutionBackend` 的批次池改为按需从 1 扩张至 `maxLiveTokens`，避免小文件启动预分配全部缓冲；移除未读字段 `allocationTelemetryEnabled`。
+- `GzipBlockWriter` 每个压缩 worker 线程局部复用 `z_stream`（`deflateReset`）并使用 `ByteBuffer` 省略压缩输出清零；`QualityTrimmer` 的 5'/3' 单字节高质量快速路径提升到平台宏之前，使 x86 与 ARM 对称受益。
+- benchmark 报告链路收口（关闭 `issues/004`）：`report_generator.py`、`regression_detector.py`、`badge_generator.py` 与 `scripts/dev/performance/benchmark` 统一复用 `run_benchmarks.py` 的 `wall_seconds`/median/CV 口径，并新增 `test_benchmark_reporting.py` 纳入 CTest。
 
 ### Fixed
 - Conan recipe version 从 4.1.0 同步到 4.2.0；OpenSpec 生命周期、issues 索引与 ARM64 Conan profile 文档补齐已发布/现状事实。
 - `FastqReader` 批读取目标改为精确裁剪：read 长度裁剪到 `targetBytes - currentSize`，且只有解析零进展时才强制多读一个 chunk。此前无条件的 `buffered + chunk` 下限加整块读取会让小 batch 的 remainder 搬运量放大约一个数量级，batch=1000 的 8 线程流水线反而比单线程慢一倍。
 - `FastqWriterTest.WritesUncompressedStdoutDash` 在重定向 stdout 前先 `fflush`：此前 gtest 启动横幅的缓冲内容会在捕获阶段落入文件，单独运行该用例必败（整跑时被前序测试的 flush 恰好掩盖）。
+- `FilterCommand` 改为在 `execute()` 内构造局部 `Pipeline`（与 `StatCommand` 对称），修复同一命令实例重复执行时残留上次 predicate/mutator 与统计开关的状态泄漏。
+- `GzipBlockWriter` 的 worker/writer 在出错或析构触发 `stopRequested_` 时立即退出而不再继续压缩队列积压块，并保留首个异常不被并发错误覆盖；gzip/zlib 读/写/关闭失败统一抛 `fq::error::IOError`。
+- `FastqReader` 在 `gzread` 返回 `0` 时同步检查 `gzerror`：修复截断 gzip 文件（如缺失 8 字节 CRC/ISIZE trailer 或 deflate 提前 EOF）在记录中途误报 `FormatError`、在记录边界甚至静默成功的问题，统一以 `fq::error::IOError` 拒绝。
 
 ## [4.2.0] - 2026-11-18
 

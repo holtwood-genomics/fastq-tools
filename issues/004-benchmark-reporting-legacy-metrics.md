@@ -1,10 +1,10 @@
 ---
 id: 004
 title: benchmark 报告脚本仍使用 legacy real_time 口径
-status: open
+status: closed
 labels: [performance, refactor]
 created: 2026-12-08
-closed:
+closed: 2026-12-27
 ---
 
 ## 现象
@@ -26,15 +26,23 @@ closed:
 
 ## 根因
 
-（关闭时填写）
+`2026-11-05` 升级测量契约时只更新了正式 runner（`run_benchmarks.py`），后续又单独补齐了
+`compiler_benchmark.py`，但早期搭建的 `report_generator.py`、`regression_detector.py`、
+`badge_generator.py` 和开发包装脚本 `scripts/dev/performance/benchmark` 各自直接解析
+Google Benchmark JSON，没有共享同一个摘要入口，导致 `real_time` 假设和固定单位换算残留在下游脚本里。
 
 ## 处理
 
-计划方向：把 wall/counter/unit 解析收敛到单一 Python helper；报告、回归检测与 badge
-只接受 runner summary 或按同一 helper 从 raw iteration 重建，不再直接解释
-`real_time`。同时评估 `scripts/dev/performance/benchmark run` 是否改为薄封装
-`run_benchmarks.py`，或明确标为快速冒烟而非正式测量入口。
+- `report_generator.py` 复用 `run_benchmarks.summarize()` 作为唯一 Google Benchmark 解析入口，
+  同时支持直接加载 `run_benchmarks.py` 产出的 `*.summary.json` 与 raw JSON；不再消费
+  `real_time`，并把 `time_source`/`cv_percent`/`cv_status` 纳入 `BenchmarkResult` 与 Markdown 报告表。
+- `regression_detector.py` 消费同一加载器，并在 `time_source` 不一致或当前测量为 `high-cv`
+  时在报告与 CI 注解中显式给出测量质量告警。
+- `badge_generator.py` 与 `scripts/dev/performance/benchmark` 优先消费 `*.summary.json`；
+  `benchmark run` 改为薄封装 `run_benchmarks.py`，统一走 5 次重复与 `aggregates-only=false` 契约。
+- 新增 `tools/benchmark/scripts/test_benchmark_reporting.py` 并纳入 CTest `benchmark_runner_test`。
 
 ## 复盘
 
-（关闭时填写）
+测量契约变更时，不能只改 producer（runner），必须把所有 consumer（报告、回归、徽章、开发包装脚本）
+收口到同一解析 helper 并配单元测试；否则旧口径会在少人触碰的下游脚本中静默漂移。

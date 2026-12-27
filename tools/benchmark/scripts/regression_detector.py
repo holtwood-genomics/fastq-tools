@@ -12,7 +12,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from report_generator import BenchmarkReport, BenchmarkResult, ReportGenerator
+try:
+    from .report_generator import BenchmarkReport, BenchmarkResult, ReportGenerator
+except ImportError:
+    from report_generator import BenchmarkReport, BenchmarkResult, ReportGenerator  # type: ignore[no-redef]
 
 
 class Severity(Enum):
@@ -30,7 +33,9 @@ class RegressionResult:
     current_value: float
     change_percent: float
     severity: Severity
-    
+    time_source: str = "unknown"
+    cv_status: str = "unknown"
+
     @property
     def is_regression(self) -> bool:
         return self.severity in (Severity.WARNING, Severity.CRITICAL)
@@ -42,6 +47,11 @@ class RegressionReport:
     baseline_commit: str
     current_commit: str
     results: List[RegressionResult]
+    warnings: List[str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.warnings is None:
+            self.warnings = []
     
     @property
     def has_warning(self) -> bool:
@@ -86,7 +96,9 @@ class RegressionDetector:
                        metric_name: str,
                        baseline_value: float, 
                        current_value: float,
-                       higher_is_better: bool = False) -> RegressionResult:
+                       higher_is_better: bool = False,
+                       time_source: str = "unknown",
+                       cv_status: str = "unknown") -> RegressionResult:
         """
         比较单个指标
         
@@ -124,7 +136,9 @@ class RegressionDetector:
             baseline_value=baseline_value,
             current_value=current_value,
             change_percent=change_percent * 100,  # 转换为百分比
-            severity=severity
+            severity=severity,
+            time_source=time_source,
+            cv_status=cv_status,
         )
     
     def compare_results(self, 
@@ -140,7 +154,9 @@ class RegressionDetector:
                 "mean_time_ns",
                 baseline_result.mean_time_ns,
                 current_result.mean_time_ns,
-                higher_is_better=False
+                higher_is_better=False,
+                time_source=current_result.time_source,
+                cv_status=current_result.cv_status,
             ))
         
         # 比较吞吐量（越高越好）
@@ -150,7 +166,9 @@ class RegressionDetector:
                 "throughput_mbps",
                 baseline_result.throughput_mbps,
                 current_result.throughput_mbps,
-                higher_is_better=True
+                higher_is_better=True,
+                time_source=current_result.time_source,
+                cv_status=current_result.cv_status,
             ))
         
         if baseline_result.throughput_reads_per_sec > 0:
@@ -159,7 +177,9 @@ class RegressionDetector:
                 "throughput_reads_per_sec",
                 baseline_result.throughput_reads_per_sec,
                 current_result.throughput_reads_per_sec,
-                higher_is_better=True
+                higher_is_better=True,
+                time_source=current_result.time_source,
+                cv_status=current_result.cv_status,
             ))
         
         return results
@@ -172,17 +192,33 @@ class RegressionDetector:
         baseline_map = {r.name: r for r in baseline.results}
         
         all_results = []
+        notes: List[str] = []
         
         for current_result in current.results:
             if current_result.name in baseline_map:
                 baseline_result = baseline_map[current_result.name]
+                if (
+                    baseline_result.time_source not in ("unknown", "")
+                    and current_result.time_source not in ("unknown", "")
+                    and baseline_result.time_source != current_result.time_source
+                ):
+                    notes.append(
+                        f"{current_result.name}: time_source mismatch "
+                        f"({baseline_result.time_source} vs {current_result.time_source})"
+                    )
+                if current_result.cv_status == "high-cv":
+                    notes.append(
+                        f"{current_result.name}: current measurement has high CV "
+                        f"({current_result.cv_percent:.2f}%)"
+                    )
                 results = self.compare_results(baseline_result, current_result)
                 all_results.extend(results)
         
         return RegressionReport(
             baseline_commit=baseline.metadata.git_commit,
             current_commit=current.metadata.git_commit,
-            results=all_results
+            results=all_results,
+            warnings=notes,
         )
     
     def format_report(self, report: RegressionReport, verbose: bool = False) -> str:
@@ -203,6 +239,13 @@ class RegressionDetector:
             lines.append("")
         else:
             lines.append("✅ **No regressions detected**")
+            lines.append("")
+
+        if report.warnings:
+            lines.append("## Measurement Quality Notes")
+            lines.append("")
+            for note in report.warnings:
+                lines.append(f"- {note}")
             lines.append("")
         
         # 按严重程度分组
@@ -251,6 +294,9 @@ class RegressionDetector:
                 lines.append(f"::warning::Performance warning in {r.benchmark_name}: "
                            f"{r.metric_name} changed by {r.change_percent:+.1f}%")
         
+        for note in report.warnings:
+            lines.append(f"::warning::Measurement note: {note}")
+
         if not report.has_regression:
             lines.append("::notice::All performance checks passed")
         

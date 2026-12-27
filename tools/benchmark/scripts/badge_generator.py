@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from report_generator import ReportGenerator
+try:
+    from .report_generator import ReportGenerator
+except ImportError:
+    from report_generator import ReportGenerator  # type: ignore[no-redef]
 
 
 def generate_badge_url(label: str, message: str, color: str = "blue") -> str:
@@ -45,7 +48,7 @@ def generate_performance_badge(throughput_mbps: float) -> str:
         color = "red"
         rating = "needs improvement"
     
-    message = f"{throughput_mbps:.0f} MB/s ({rating})"
+    message = f"{throughput_mbps:.0f} MiB/s ({rating})"
     return generate_badge_markdown(
         "performance",
         message,
@@ -78,10 +81,12 @@ def main():
     args = parser.parse_args()
     
     if not args.input:
-        # 尝试找到最新的结果
+        # 优先消费 run_benchmarks.py 生成的 .summary.json，再回退普通 JSON
         results_dir = Path("docs/performance/benchmark-reports/results")
         if results_dir.exists():
-            files = sorted(results_dir.glob("*.json"), reverse=True)
+            files = sorted(results_dir.glob("*.summary.json"), reverse=True)
+            if not files:
+                files = sorted(results_dir.glob("*.json"), reverse=True)
             if files:
                 args.input = files[0]
     
@@ -111,7 +116,7 @@ def main():
         else:
             color = "red"
         
-        badge = generate_badge_json("performance", f"{avg_throughput:.0f} MB/s", color)
+        badge = generate_badge_json("performance", f"{avg_throughput:.0f} MiB/s", color)
         
         if args.output:
             with open(args.output, 'w') as f:
@@ -121,7 +126,7 @@ def main():
             print(json.dumps(badge, indent=2))
     
     elif args.format == 'url':
-        print(generate_badge_url("performance", f"{avg_throughput:.0f} MB/s"))
+        print(generate_badge_url("performance", f"{avg_throughput:.0f} MiB/s"))
     
     else:  # markdown
         print(generate_performance_badge(avg_throughput))
