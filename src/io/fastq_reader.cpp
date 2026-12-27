@@ -293,14 +293,28 @@ auto FastqReader::nextBatch(FastqBatch& batch, size_t maxRecords) -> bool {
                         }
                         // 其余 Z_* 码不是 errno，直接携带 zlib 的错误描述，
                         // 避免 strerror() 把压缩库错误码渲染成无意义文本
-                        throw fq::error::FastQException(fq::error::ErrorCategory::IO,
-                                                        fq::error::ErrorSeverity::Critical,
-                                                        msg ? msg : "gzread failed");
+                        const std::string_view detail = msg ? msg : "gzread failed";
+                        throw fq::error::IOError(impl_->path, detail);
                     }
                     throw fq::error::IOError(impl_->path, errno);
                 }
                 batch.buffer().resize(kCurrentSize + static_cast<size_t>(kBytesRead));
                 if (kBytesRead == 0) {
+                    if (impl_->isGzip) {
+                        // 截断的 gzip 流（缺 deflate 结束块或 8 字节 CRC/ISIZE trailer）下，
+                        // gzread 可能返回 0 并在 gzerror 中记录 Z_BUF_ERROR；不检查会导致
+                        // 截断刚好落在记录边界时静默成功，或在记录中途误报 FormatError。
+                        int err = Z_OK;
+                        const char* msg = gzerror(impl_->gzfile, &err);
+                        if (err != Z_OK && err != Z_STREAM_END) {
+                            if (err == Z_ERRNO) {
+                                throw fq::error::IOError(impl_->path, errno);
+                            }
+                            const std::string_view detail =
+                                msg ? msg : "unexpected end of gzip stream";
+                            throw fq::error::IOError(impl_->path, detail);
+                        }
+                    }
                     impl_->isEofReached = true;
                 }
             }

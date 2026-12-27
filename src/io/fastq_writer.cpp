@@ -281,9 +281,7 @@ struct FastqWriter::Impl {
                     const int closeResult = gzclose(gzfile);
                     gzfile = nullptr;
                     if (closeResult != Z_OK) {
-                        throw fq::error::FastQException(fq::error::ErrorCategory::IO,
-                                                        fq::error::ErrorSeverity::Critical,
-                                                        "gzip close failed");
+                        throw fq::error::IOError(path, std::string_view("gzip close failed"));
                     }
                 } else if (ownsFd && fd >= 0) {
                     if (::close(fd) != 0) {
@@ -315,9 +313,7 @@ struct FastqWriter::Impl {
                 const int closeResult = gzclose(gzfile);
                 gzfile = nullptr;
                 if (closeResult != Z_OK) {
-                    throw fq::error::FastQException(fq::error::ErrorCategory::IO,
-                                                    fq::error::ErrorSeverity::Critical,
-                                                    "gzip close failed");
+                    throw fq::error::IOError(path, std::string_view("gzip close failed"));
                 }
                 if (syncFd >= 0) {
                     if (::fsync(syncFd) != 0) {
@@ -362,9 +358,8 @@ struct FastqWriter::Impl {
                 if (written <= 0 || static_cast<unsigned>(written) != toWrite) {
                     int err = 0;
                     const char* msg = gzerror(gzfile, &err);
-                    throw fq::error::FastQException(fq::error::ErrorCategory::IO,
-                                                    fq::error::ErrorSeverity::Critical,
-                                                    msg ? msg : "gzwrite failed");
+                    throw fq::error::IOError(
+                        path, msg ? std::string_view(msg) : std::string_view("gzwrite failed"));
                 }
                 outPtr += written;
                 remaining -= static_cast<size_t>(written);

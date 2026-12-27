@@ -43,10 +43,11 @@ private:
     void formatWhatMessage();
 };
 
-/// I/O 错误（文件打开、读写、关闭失败）
+/// I/O 错误（文件打开、读写、关闭、压缩流失败）
 class IOError : public FastQException {
 public:
     explicit IOError(std::string_view filePath, int errorCode = 0);
+    IOError(std::string_view filePath, std::string_view detail);
 };
 
 /// FASTQ 格式错误（记录结构损坏、长度不匹配）

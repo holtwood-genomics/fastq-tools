@@ -29,6 +29,19 @@ TEST(ErrorExceptionTest, IOErrorCreation) {
     EXPECT_THAT(ex.what(), testing::AllOf(testing::HasSubstr("IO"), testing::HasSubstr("ERROR")));
 }
 
+TEST(ErrorExceptionTest, IOErrorWithDetailMessage) {
+    IOError ex("sample.fastq.gz", std::string_view("gzread failed"));
+
+    EXPECT_EQ(ex.category(), ErrorCategory::IO);
+    EXPECT_EQ(ex.severity(), ErrorSeverity::Error);
+    EXPECT_THAT(ex.message(), testing::HasSubstr("sample.fastq.gz"));
+    EXPECT_THAT(ex.message(), testing::HasSubstr("gzread failed"));
+    EXPECT_THAT(ex.what(), testing::AllOf(testing::HasSubstr("IO"), testing::HasSubstr("ERROR")));
+
+    IOError emptyDetail("sample.fastq.gz", std::string_view{});
+    EXPECT_EQ(emptyDetail.message(), "IO error on 'sample.fastq.gz'");
+}
+
 TEST(ErrorExceptionTest, FormatErrorCreation) {
     FormatError ex("Invalid FASTQ format");
 

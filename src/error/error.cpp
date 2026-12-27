@@ -26,6 +26,12 @@ IOError::IOError(std::string_view filePath, int errorCode)
                          ? fmt::format("IO error on '{}': {}", filePath, std::strerror(errorCode))
                          : fmt::format("IO error on '{}'", filePath)) {}
 
+IOError::IOError(std::string_view filePath, std::string_view detail)
+    : FastQException(ErrorCategory::IO,
+                     ErrorSeverity::Error,
+                     detail.empty() ? fmt::format("IO error on '{}'", filePath)
+                                    : fmt::format("IO error on '{}': {}", filePath, detail)) {}
+
 FormatError::FormatError(std::string_view message)
     : FastQException(ErrorCategory::Format, ErrorSeverity::Error, std::string(message)) {}
 

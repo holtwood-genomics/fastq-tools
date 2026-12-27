@@ -1,6 +1,8 @@
 // 多 gzip member 块级并行写出器。仅供 src 内部使用，不安装。
 #pragma once
 
+#include "fqtools/io/fastq_io.h"
+
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +13,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <zlib.h>
 
 #include <sys/types.h>
 
@@ -44,11 +48,13 @@ private:
         std::vector<char> input;
     };
 
-    static auto compressBlock(const std::vector<char>& input, int level) -> std::vector<char>;
+    [[nodiscard]] auto compressBlock(z_stream& stream, const std::vector<char>& input) const
+        -> ByteBuffer;
     void workerLoop();
     void writerLoop();
+    void recordWorkerError(std::exception_ptr error);
     void rethrowWorkerErrorLocked();
-    void writeCompressed(const std::vector<char>& compressed);
+    void writeCompressed(const ByteBuffer& compressed);
     void stopAndJoin();
 
     int fd_ = -1;
@@ -62,7 +68,7 @@ private:
     std::condition_variable spaceCv_;
     std::condition_variable resultCv_;
     std::deque<Task> workQueue_;
-    std::map<std::uint64_t, std::vector<char>> ready_;
+    std::map<std::uint64_t, ByteBuffer> ready_;
     std::uint64_t nextSubmit_ = 0;
     std::uint64_t nextWrite_ = 0;
     size_t inFlight_ = 0;

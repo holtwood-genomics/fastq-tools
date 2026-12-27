@@ -395,7 +395,7 @@ TEST_F(FastqReaderGzipTest, ThrowsOnCorruptedGzipPayload) {
 
     fq::io::FastqReader reader(gzipPath_);
     fq::io::FastqBatch batch;
-    EXPECT_THROW(static_cast<void>(reader.nextBatch(batch, 10)), fq::error::FastQException);
+    EXPECT_THROW(static_cast<void>(reader.nextBatch(batch, 10)), fq::error::IOError);
 }
 
 TEST_F(FastqReaderGzipTest, ThrowsOnTruncatedGzipFile) {
@@ -419,5 +419,31 @@ TEST_F(FastqReaderGzipTest, ThrowsOnTruncatedGzipFile) {
 
     fq::io::FastqReader reader(gzipPath_);
     fq::io::FastqBatch batch;
-    EXPECT_THROW(static_cast<void>(reader.nextBatch(batch, 100)), fq::error::FastQException);
+    EXPECT_THROW(static_cast<void>(reader.nextBatch(batch, 100)), fq::error::IOError);
+}
+
+TEST_F(FastqReaderGzipTest, ThrowsOnMissingGzipTrailer) {
+    // 完整 FASTQ 内容已全部解压，但截掉 gzip 尾部 4 字节 CRC/ISIZE trailer：
+    // 必须抛 IOError，不能因为记录本身完整而静默当作正常 EOF
+    const std::string content = "@read1\nACGTACGT\n+\nIIIIIIII\n";
+    {
+        gzFile gz = gzopen(gzipPath_.c_str(), "wb");
+        ASSERT_NE(gz, nullptr);
+        ASSERT_EQ(gzwrite(gz, content.data(), static_cast<unsigned>(content.size())),
+                  static_cast<int>(content.size()));
+        ASSERT_EQ(gzclose(gz), Z_OK);
+    }
+
+    const auto originalSize = std::filesystem::file_size(gzipPath_);
+    ASSERT_GT(originalSize, 8U);
+    std::filesystem::resize_file(gzipPath_, originalSize - 4);
+
+    fq::io::FastqReader reader(gzipPath_);
+    fq::io::FastqBatch batch;
+    EXPECT_THROW(
+        {
+            while (reader.nextBatch(batch, 100)) {
+            }
+        },
+        fq::error::IOError);
 }
