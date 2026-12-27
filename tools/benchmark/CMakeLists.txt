@@ -80,6 +80,7 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/object_pool_benchmark.cpp")
     add_benchmark(benchmark_object_pool
         object_pool_benchmark.cpp
     )
+    target_link_libraries(benchmark_object_pool PRIVATE TBB::tbb)
 endif()
 
 # 端到端性能基准测试

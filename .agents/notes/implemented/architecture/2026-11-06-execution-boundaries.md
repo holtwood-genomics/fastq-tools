@@ -25,7 +25,8 @@ Status: implemented
 
 ## Consequences
 
-- 公共 API、CLI 参数、输出字节与错误语义不变；新增头文件都在 `src/`，不安装、不导出。
+- 公共 API、CLI 参数、输出字节与错误语义不变；新增头文件都在 `src/`，不安装、不导出。`fq_processing` 仅以 `PRIVATE` 链接 `TBB::tbb`（仅直接包含内部 `object_pool.h` 的测试与基准目标显式私有链接），避免 TBB 头路径经公共目标泄漏给下游。
+- `OneTbbExecutionBackend` 的批次对象池按需从 1 个批次扩张至 `maxLiveTokens`（`parallel_pipeline` 的并发在途上限），避免小文件在多核或高吞吐档位下预先分配全部缓冲。
 - `BatchOperationRunner::process()` 是 `const`，但只允许调用线程安全的 `ExecutionOperation::processBatch()`；`commit()`/`finish()` 只允许串行 stage 调用。
 - oneTBB 后端的计量字段改为只在 `serial_in_order` 提交阶段更新，不再需要原子计数；pipeline 结束后的 reader/writer mutex 屏障保留，用于 TSan happens-before。
 - `GzipBlockWriter` 仍是 gzip 专用内部模块；后续若出现第二种块压缩格式，再评估是否抽取 codec seam。

@@ -21,10 +21,6 @@
 
 namespace fq::cli::commands {
 
-FilterCommand::FilterCommand() = default;
-
-FilterCommand::~FilterCommand() = default;
-
 auto FilterCommand::execute(int argc, char* argv[]) -> int {
     cxxopts::Options options(getName(), getDescription());
 
@@ -57,8 +53,9 @@ auto FilterCommand::execute(int argc, char* argv[]) -> int {
             "both --input and --output options are required for the filter command");
     }
 
+    fq::processing::Pipeline pipeline;
     auto plan = buildFilterPlan(result, common);
-    plan.applyTo(pipeline_);
+    plan.applyTo(pipeline);
 
     const bool wantStat = result.count("stat") > 0 || result.count("stat-json") > 0;
     fq::statistics::StatisticOptions statOpts;
@@ -86,15 +83,15 @@ auto FilterCommand::execute(int argc, char* argv[]) -> int {
         // 避免两处独立默认值未来暴露 CLI 参数时失同步
         // filter 的 --stat/--stat-json 不输出 signature sidecar，
         // head k-mer sketch 无消费方，显式关闭
-        pipeline_.enableReadStatistics(statOpts.qualityEncoding,
-                                       statOpts.signatureKmerSize,
-                                       statOpts.duplicateEstimateSampleModulo,
-                                       false);
+        pipeline.enableReadStatistics(statOpts.qualityEncoding,
+                                      statOpts.signatureKmerSize,
+                                      statOpts.duplicateEstimateSampleModulo,
+                                      false);
     }
 
-    auto stats = pipeline_.run();
+    auto stats = pipeline.run();
     if (wantStat) {
-        fq::statistics::writeStatisticsOutputs(statOpts, pipeline_.readStatistics());
+        fq::statistics::writeStatisticsOutputs(statOpts, pipeline.readStatistics());
     }
     // stdout 已被 FASTQ 或 QC 报告占用时，人类可读摘要不得混入字节流
     // （下游 FASTQ 消费者会把摘要解析为格式错误），此时静默抑制

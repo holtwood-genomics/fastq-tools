@@ -18,10 +18,10 @@ public:
         -> ErasedExecutionOutcome override {
         using BatchResult = std::pair<std::shared_ptr<fq::io::FastqBatch>, std::any>;
 
-        auto batchPool = createFastqBatchPool(context.config.maxLiveTokens,
-                                              context.config.maxLiveTokens * 2,
-                                              context.config.batchCapacityBytes,
-                                              context.batchSize);
+        // tbb::parallel_pipeline 的在途批数上限即为 maxLiveTokens；
+        // 按需从 1 个批次扩张至上限，避免小文件在多核或高吞吐档位下预先分配全部缓冲。
+        auto batchPool = createFastqBatchPool(
+            1, context.config.maxLiveTokens, context.config.batchCapacityBytes, context.batchSize);
         BatchOperationRunner runner(context, operation);
 
         // serial_in_order 保证互斥；显式锁同时为 TSan 建立可见的 happens-before。

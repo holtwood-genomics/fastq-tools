@@ -17,14 +17,12 @@ target_include_directories(fq_processing
 )
 
 # fq_modern_io: 公共头文件引用 FastqBatch 等类型，需 PUBLIC
-# fq_error: 仅 .cpp 抛异常使用，公共头不依赖，PRIVATE
-# TBB: 内部头 object_pool.h 依赖 concurrent_bounded_queue，测试与基准通过 fq_lib 链接链
-# 访问它，需 PUBLIC 传播头文件路径
+# fq_error / TBB: 仅内部实现（.cpp 与内部 object_pool.h）依赖，不泄露给公共消费者
 target_link_libraries(fq_processing
     PUBLIC
         fq_modern_io
-        TBB::tbb
     PRIVATE
+        TBB::tbb
         fq_stat_core
         fq_error
         fmt::fmt

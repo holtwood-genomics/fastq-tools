@@ -9,7 +9,6 @@
 #include <string>
 
 #include "commands/command_interface.h"
-#include <fqtools/processing/processing_pipeline_interface.h>
 
 namespace fq::cli::commands {
 
@@ -18,25 +17,12 @@ namespace fq::cli::commands {
  */
 class FilterCommand : public fq::cli::CommandInterface {
 public:
-    /**
-     * @brief 构造函数
-     * @details 创建过滤器命令实例，初始化内部配置
-     *
-     * @post 过滤器命令实例被创建并初始化
-     */
-    FilterCommand();
-
-    /**
-     * @brief 析构函数
-     * @details 清理过滤器命令实例的资源
-     *
-     * @post 所有资源被正确释放
-     */
-    ~FilterCommand() override;
+    FilterCommand() = default;
+    ~FilterCommand() override = default;
 
     /**
      * @brief 执行过滤命令
-     * @details 解析命令行参数并执行 FastQ 文件过滤操作
+     * @details 解析命令行参数并执行 FastQ 文件过滤操作（每次调用构造独立 Pipeline，无跨调用状态）
      *
      * @param argc 参数数量
      * @param argv 参数数组
@@ -55,9 +41,6 @@ public:
      * @return 返回命令功能的描述字符串
      */
     [[nodiscard]] auto getDescription() const -> std::string override;
-
-private:
-    fq::processing::Pipeline pipeline_;
 };
 
 }  // namespace fq::cli::commands

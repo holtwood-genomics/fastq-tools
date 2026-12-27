@@ -96,7 +96,6 @@ auto resolveRuntimeConfig(const ProcessingOptions& options,
     ResolvedRuntimeConfig config;
     config.zlibBufferBytes = kZlibBufferBytes;
     config.threadCount = std::max(static_cast<size_t>(1), options.threadCount);
-    config.allocationTelemetryEnabled = false;
 
     // Apply profile defaults
     applyProfileDefaults(config, options.profile);

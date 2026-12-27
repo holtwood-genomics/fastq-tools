@@ -23,6 +23,8 @@ add_fq_test(test_predicates "unit" 60  processing/test_predicates.cpp)
 add_fq_test(test_mutators   "unit" 60  processing/test_mutators.cpp)
 add_fq_test(test_statistics "unit" 60  statistics/test_statistics.cpp statistics/test_statistics_report.cpp)
 add_fq_test(test_memory     "unit" 60  memory/test_object_pool.cpp)
+# 直接测试内部头 object_pool.h（依赖 tbb::concurrent_bounded_queue），显式私有链接
+target_link_libraries(test_memory PRIVATE TBB::tbb)
 # benchmark 支撑库只在 BUILD_BENCHMARKS=ON 时进入构建图；对应测试也随之启用，
 # 避免默认 CLI/库构建为了一个可选测量模块强制引入 nlohmann_json。
 set(FQ_UNIT_TEST_TARGETS

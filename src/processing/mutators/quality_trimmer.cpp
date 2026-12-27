@@ -87,6 +87,11 @@ auto QualityTrimmer::process(fq::io::FastqRecord& read) -> bool {
 auto QualityTrimmer::trimFivePrime(std::string_view sequence, std::string_view quality) const
     -> size_t {
     size_t len = std::min(sequence.size(), quality.size());
+    // 典型高质量 read 的第一个碱基就达标；先做单字节标量快速路径，命中即返回，
+    // x86 AVX2 / ARM NEON / 标量路径统一省掉 SIMD 固定开销。低质量开头才进入向量扫描。
+    if (len > 0 && isHighQuality(quality[0])) {
+        return 0;
+    }
     size_t i = 0;
 
 #ifdef __AVX2__
@@ -115,12 +120,6 @@ auto QualityTrimmer::trimFivePrime(std::string_view sequence, std::string_view q
         }
     }
 #elif defined(__ARM_NEON)
-    // 典型高质量 read 的第一个碱基就达标；先标量检查单字节，命中即返回，
-    // 连 target 计算和 SIMD 固定开销都省掉。低质量开头才进入向量扫描。
-    if (len > 0 && isHighQuality(quality[0])) {
-        return 0;
-    }
-
     // aarch64 上 NEON 是基线指令集。语义与 AVX2/标量完全一致：
     // 找第一个 (int8_t)quality[i] >= ceil(threshold) + encoding 的位置。
     if (allLow_) {
@@ -162,14 +161,13 @@ auto QualityTrimmer::trimFivePrime(std::string_view sequence, std::string_view q
 auto QualityTrimmer::trimThreePrime(std::string_view sequence, std::string_view quality) const
     -> size_t {
     size_t len = std::min(sequence.size(), quality.size());
-    // Scan from end
-    size_t i = len;
-#if defined(__ARM_NEON)
     // 与 5' 对称：先标量检查尾部单字节，高质量 read 直接返回。
     if (len > 0 && isHighQuality(quality[len - 1])) {
         return len;
     }
-
+    // Scan from end
+    size_t i = len;
+#if defined(__ARM_NEON)
     // 从尾部按 16 字节块扫描，找最后一个高质量碱基；阈值语义同 trimFivePrime。
     if (allLow_) {
         return 0;  // 任何 char 都无法达到门限：全剪
