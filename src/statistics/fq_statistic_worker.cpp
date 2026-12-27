@@ -37,6 +37,26 @@ constexpr auto buildBaseLut() -> std::array<uint8_t, 256> {
 
 constexpr auto kBaseLut = buildBaseLut();
 
+/// 跨工具链/平台确定的 64 位序列哈希（FNV-1a 64 + SplitMix64 终混洗）。
+/// 替代实现定义的 std::hash<std::string_view>（libstdc++ 与 libc++ 算法不同），
+/// 确保同一 FASTQ 在不同编译器下的 duplicate 采样结果一致；
+/// 终混洗改善低位雪崩分布，避免 FNV-1a 在 2 的幂次模数（如 1024）下的采样偏置。
+[[nodiscard]] auto hashSequenceDeterministic(std::string_view seq) noexcept -> uint64_t {
+    constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
+    constexpr uint64_t kFnvPrime = 1099511628211ULL;
+    uint64_t hash = kFnvOffsetBasis;
+    for (const unsigned char byte : seq) {
+        hash ^= byte;
+        hash *= kFnvPrime;
+    }
+    hash ^= hash >> 30;
+    hash *= 0xbf58476d1ce4e5b9ULL;
+    hash ^= hash >> 27;
+    hash *= 0x94d049bb133111ebULL;
+    hash ^= hash >> 31;
+    return hash;
+}
+
 /// 头部 k-mer 草图表容量（与报告的 maxReportedSignatures 默认量级一致）。
 constexpr size_t kHeadKmerSketchSize = 64;
 /// 惰性最小堆的重建阈值：堆内允许堆积过期条目，超过后按当前槽位重建。
@@ -182,13 +202,18 @@ auto FqStatisticWorker::calculateStats(const Batch& batch) -> IStatistic::Result
         result.readCount++;
         const size_t len = read.seq.size();
         result.totalBases += len;
-        const size_t hashValue = std::hash<std::string_view>{}(read.seq);
+        const uint64_t hashValue = hashSequenceDeterministic(read.seq);
         if ((hashValue % duplicateEstimateSampleModulo_) == 0) {
-            auto& sampleCount = result.sampledSequenceHashes[hashValue];
-            if (sampleCount > 0) {
-                ++result.duplicateSampledReads;
+            if (const auto it = result.sampledSequenceHashes.find(hashValue);
+                it != result.sampledSequenceHashes.end()) {
+                if (it->second > 0) {
+                    ++result.duplicateSampledReads;
+                }
+                ++it->second;
+            } else if (result.sampledSequenceHashes.size() <
+                       FqStatisticResult::kMaxSampledSequenceHashes) {
+                result.sampledSequenceHashes.emplace(hashValue, 1);
             }
-            ++sampleCount;
         }
 
         // 零拷贝取头部 k-mer：string_view::substr 会自动截断到实际长度。

@@ -32,6 +32,9 @@ struct FqStatisticResult {
     /// 逐位置分布只保留前 N 个位置，避免超长 read 把内存放大到 GiB 级；
     /// 全局碱基/质量总数仍完整统计。
     static constexpr size_t kMaxPositionStats = 16384;
+    /// duplicate 采样哈希表上限：默认 modulo=1024 下可覆盖约 6700 万条唯一 read，
+    /// 同时在低模数（如 --duplicate-sample-modulo 1）或高多样性大文件上保持有界内存。
+    static constexpr size_t kMaxSampledSequenceHashes = 65536;
 
     uint64_t readCount = 0;              ///< 总读取数量
     uint64_t totalBases = 0;             ///< 总碱基数

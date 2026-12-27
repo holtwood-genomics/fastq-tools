@@ -91,6 +91,38 @@ TEST(FqStatisticResultTest, AggregatesDuplicateAndSignatureMaps) {
     EXPECT_EQ(left.sampledSequenceHashes[1], 7);
 }
 
+TEST(FqStatisticResultTest, CapsSampledSequenceHashesAcrossMerge) {
+    FqStatisticResult left;
+    for (uint64_t key = 0; key < FqStatisticResult::kMaxSampledSequenceHashes; ++key) {
+        left.sampledSequenceHashes.emplace(key, 1);
+    }
+
+    FqStatisticResult right;
+    right.sampledSequenceHashes.emplace(0, 2);  // 已存在 key：仍应累计重复
+    right.sampledSequenceHashes.emplace(FqStatisticResult::kMaxSampledSequenceHashes + 1, 1);
+    right.sampledSequenceHashes.emplace(FqStatisticResult::kMaxSampledSequenceHashes + 2, 1);
+
+    left += right;
+
+    EXPECT_EQ(left.sampledSequenceHashes.size(), FqStatisticResult::kMaxSampledSequenceHashes);
+    EXPECT_EQ(left.sampledSequenceHashes.at(0), 3u);
+    EXPECT_EQ(left.duplicateSampledReads, 1u);
+    EXPECT_EQ(left.sampledSequenceHashes.count(FqStatisticResult::kMaxSampledSequenceHashes + 1),
+              0u);
+}
+
+TEST(FqStatisticWorkerTest, DuplicateHashIsDeterministicAcrossToolchains) {
+    FqStatisticWorker worker(33, 4, 1);
+    fq::io::FastqBatch batch;
+    batch.records().push_back({"read1", {}, "ACGT", "IIII", "+"});
+
+    const auto result = worker.calculateStats(batch);
+    ASSERT_EQ(result.sampledSequenceHashes.size(), 1u);
+    // FNV-1a 64 + SplitMix64 终混洗对 "ACGT" 的确定性哈希值，跨 libstdc++/libc++ 恒定
+    constexpr uint64_t kExpectedAcgtHash = 0x9348eb0381318bfeULL;
+    EXPECT_EQ(result.sampledSequenceHashes.begin()->first, kExpectedAcgtHash);
+}
+
 TEST(FqStatisticWorkerTest, CalculateStats) {
     FqStatisticWorker worker(33);  // Sanger offset
     fq::io::FastqBatch batch;

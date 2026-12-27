@@ -50,11 +50,15 @@ auto FqStatisticResult::operator+=(const FqStatisticResult& other) -> FqStatisti
     }
 
     for (const auto& [hashValue, count] : other.sampledSequenceHashes) {
-        auto& current = sampledSequenceHashes[hashValue];
-        if (current > 0 && count > 0) {
-            ++duplicateSampledReads;
+        if (const auto it = sampledSequenceHashes.find(hashValue);
+            it != sampledSequenceHashes.end()) {
+            if (it->second > 0 && count > 0) {
+                ++duplicateSampledReads;
+            }
+            it->second += count;
+        } else if (sampledSequenceHashes.size() < kMaxSampledSequenceHashes) {
+            sampledSequenceHashes.emplace(hashValue, count);
         }
-        current += count;
     }
 
     // 合并每批的有界 sketch 到全局有界 sketch：worker 侧每批限 64 个 key，
